@@ -6,7 +6,23 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
-  probe:
+  probe-a:
+    name: probe size-gate call
+    uses: ./.github/workflows/size-gate.yml
+
+  probe-b:
     name: probe rust-check call
     uses: ./.github/workflows/rust-check.yml
+
+  umbrella:
+    name: probe umbrella
+    if: always()
+    needs: [probe-a, probe-b]
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "a=${{ needs.probe-a.result }} b=${{ needs.probe-b.result }}"
