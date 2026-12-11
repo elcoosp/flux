@@ -56,14 +56,17 @@ jobs:
         working-directory: runtimes/ios
         run: xcodegen generate
 
-      - name: Build FluxHost as a framework
+      - name: Build FluxHost as a framework (device + simulator slices)
         working-directory: runtimes/ios
-        run: xcodebuild build -scheme FluxHost -configuration Release -destination "generic/platform=iOS" -derivedDataPath "${{ runner.temp }}/dd" -quiet
+        run: |
+          xcodebuild build -scheme FluxHost -configuration Release -destination "generic/platform=iOS" -derivedDataPath "${{ runner.temp }}/dd" -quiet
+          xcodebuild build -scheme FluxHost -configuration Release -destination "generic/platform=iOS Simulator" -derivedDataPath "${{ runner.temp }}/dd" -quiet
 
       - name: Create xcframework
         run: |
           xcodebuild -create-xcframework \
             -framework "${{ runner.temp }}/dd/Build/Products/Release-iphoneos/FluxHost.framework" \
+            -framework "${{ runner.temp }}/dd/Build/Products/Release-iphonesimulator/FluxHost.framework" \
             -output "${{ runner.temp }}/FluxHost.xcframework"
 
       - name: Upload xcframework artifact
