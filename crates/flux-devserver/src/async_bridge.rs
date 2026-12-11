@@ -93,7 +93,7 @@ impl AsyncBridge {
                 return Err(flux_ir_serde::WireError::InvalidTag {
                     // `tag` is the offending cell id truncated to u8 for the
                     // diagnostic; the full id is in `context`.
-                    tag: (u32::from(frame.cell) & 0xFF) as u8,
+                    tag: (frame.cell & 0xFF) as u8,
                     context: "await_suspend.cell_already_parked",
                     at: 0,
                 });

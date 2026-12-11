@@ -85,7 +85,7 @@ fn check_nesting_depth(source: &str, file_id: u32, path: &str) -> Option<ParseEr
                 // code, TODO lists) must not count toward nesting depth, and a
                 // run of unbalanced openers in comments used to spuriously
                 // reject valid files. Skip to end of line.
-                while let Some((_, ch)) = chars.next() {
+                for (_, ch) in chars.by_ref() {
                     if ch == '\n' {
                         break;
                     }

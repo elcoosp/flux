@@ -142,7 +142,7 @@ fn multiple_removes_are_emitted_in_deterministic_order() {
     let removed: Vec<u32> = patches
         .iter()
         .filter_map(|p| match p {
-            Patch::Remove { id } => Some(u32::from(*id)),
+            Patch::Remove { id } => Some(*id),
             _ => None,
         })
         .collect();

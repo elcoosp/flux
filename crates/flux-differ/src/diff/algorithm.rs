@@ -34,7 +34,7 @@ pub fn diff(old: &IRArena, new: &IRArena) -> Vec<Patch> {
     // deterministic. Same class as the round-14 (`Insert`) and round-19
     // (`Reattach`) fixes.
     let mut in_both: Vec<NodeId> = old_ids.intersection(&new_ids).copied().collect();
-    in_both.sort_unstable_by_key(|id| u32::from(*id));
+    in_both.sort_unstable_by_key(|id| *id);
     for id in &in_both {
         let o = old.get(*id).expect("present in old");
         let n = new.get(*id).expect("present in new");
@@ -153,7 +153,7 @@ pub fn diff(old: &IRArena, new: &IRArena) -> Vec<Patch> {
     // frame bytes on each run (same determinism class as the round-14/19/20
     // fixes for Insert/Reattach/in-place). Node ids are content-derived, so
     // sorting by them is stable.
-    removed.sort_unstable_by_key(|id| u32::from(*id));
+    removed.sort_unstable_by_key(|id| *id);
     for id in &removed {
         if pairs.iter().any(|(old_id, _)| old_id == id) {
             continue;
@@ -178,7 +178,7 @@ pub fn diff(old: &IRArena, new: &IRArena) -> Vec<Patch> {
     // `inserted` ids the insert loop skips, so emitting them first cannot
     // reorder anything the inserts depend on.
     let mut pairs = pairs;
-    pairs.sort_by_key(|(old_id, _)| u32::from(*old_id));
+    pairs.sort_by_key(|(old_id, _)| *old_id);
     let reattached_new_ids: AHashSet<NodeId> = pairs.iter().map(|(_, new_id)| *new_id).collect();
     for (old_id, new_id) in pairs {
         let n = new.get(new_id).expect("present in new");
@@ -224,7 +224,7 @@ pub fn diff(old: &IRArena, new: &IRArena) -> Vec<Patch> {
         // without this the multi-root insert order (and therefore the frame
         // bytes) varied between runs. Node ids are content-derived, so
         // ordering by them is stable across processes for the same input.
-        (depth_of(*id), parent, index, u32::from(*id))
+        (depth_of(*id), parent, index, (*id))
     });
 
     for id in &inserted {
@@ -311,9 +311,7 @@ mod tests {
         let inserts: Vec<(u32, u32)> = patches
             .iter()
             .filter_map(|p| match p {
-                Patch::Insert { parent, index, .. } => {
-                    Some((u32::from(*parent), u32::from(*index)))
-                }
+                Patch::Insert { parent, index, .. } => Some(((*parent), u32::from(*index))),
                 _ => None,
             })
             .collect();

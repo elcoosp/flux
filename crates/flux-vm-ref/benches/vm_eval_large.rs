@@ -23,6 +23,12 @@ fn assert_within_budget_us<F, T>(name: &str, budget_us: u128, work: F)
 where
     F: Fn() -> T,
 {
+    // The §3.10 budgets are release-mode numbers (`cargo bench`); `cargo test`
+    // builds benches with debug assertions, where timings are not comparable.
+    // Only enforce under optimized builds.
+    if cfg!(debug_assertions) {
+        return;
+    }
     for _ in 0..WARMUP {
         black_box(work());
     }

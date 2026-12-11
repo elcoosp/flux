@@ -33,7 +33,7 @@ fn parse_ok(source: &str) -> flux_parser::Ast {
     }
 }
 
-fn exprs_of_block<'a>(block: &'a flux_parser::Block) -> Vec<&'a Expr> {
+fn exprs_of_block(block: &flux_parser::Block) -> Vec<&Expr> {
     block
         .items
         .iter()
@@ -216,20 +216,17 @@ fn match_pattern_keeps_trailing_escaped_quote() {
     let ast = parse_ok(src);
     let mut value = None;
     fn collect(e: &Expr, out: &mut Option<String>) {
-        match &e.kind {
-            ExprKind::Match { arms, .. } => {
-                for arm in arms {
-                    if let MatchPatternKind::Literal(lit) = &arm.pattern.kind {
-                        if let ExprKind::Str(parts) = &lit.kind {
-                            if let Some(StrPart::Text(s)) = parts.first() {
-                                *out = Some(s.clone());
-                            }
+        if let ExprKind::Match { arms, .. } = &e.kind {
+            for arm in arms {
+                if let MatchPatternKind::Literal(lit) = &arm.pattern.kind {
+                    if let ExprKind::Str(parts) = &lit.kind {
+                        if let Some(StrPart::Text(s)) = parts.first() {
+                            *out = Some(s.clone());
                         }
                     }
-                    collect(&arm.body, out);
                 }
+                collect(&arm.body, out);
             }
-            _ => {}
         }
     }
     if let Decl::Fn(f) = &ast.decls[0] {

@@ -108,7 +108,7 @@ fn duplicate_ids_do_not_panic() {
 fn huge_fanout_diffs_and_detects_changes() {
     // 2_000 leaves under one parent: reorders/edits across a wide fan-out
     // must terminate quickly and stay correct.
-    let mut old_nodes = vec![comp(1, (2..2_002).map(|i| Child::Node(i)).collect())];
+    let mut old_nodes = vec![comp(1, (2..2_002).map(Child::Node).collect())];
     old_nodes.extend((2..2_002).map(leaf));
     let old = arena(&old_nodes);
 
@@ -119,7 +119,7 @@ fn huge_fanout_diffs_and_detects_changes() {
     );
 
     // Reorder: parent's children reversed.
-    let mut new_nodes = vec![comp(1, (2..2_002).rev().map(|i| Child::Node(i)).collect())];
+    let mut new_nodes = vec![comp(1, (2..2_002).rev().map(Child::Node).collect())];
     new_nodes.extend((2..2_002).map(leaf));
     let new = arena(&new_nodes);
     let patches = diff(&old, &new);

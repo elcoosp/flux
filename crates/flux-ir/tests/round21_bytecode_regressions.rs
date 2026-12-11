@@ -148,7 +148,7 @@ fn generic_user_component_lowers_as_component_node() {
         }
     }
     assert!(
-        kinds.iter().any(|k| *k == NodeKind::Component),
+        kinds.contains(&NodeKind::Component),
         "a generic user compo call must lower as Component, got {kinds:?}"
     );
 }

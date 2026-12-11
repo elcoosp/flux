@@ -31,7 +31,7 @@ pub(crate) mod error;
 pub(crate) mod ids;
 pub(crate) mod mono;
 
-pub use bytecode::{HandlerCompileError, compile_handler, compile_handler_with_params};
+pub use bytecode::{HandlerCompileError, HandlerCtx, compile_handler, compile_handler_with_params};
 pub use error::LoweringError;
 pub use mono::{Monomorphization, mangle_specialised};
 
@@ -244,7 +244,7 @@ impl<'a> Lowerer<'a> {
     /// for tests; this method wraps it with a collision-detecting registry.
     fn intern_prop_index(&mut self, name: &str) -> Result<flux_syntax::PropIdx, LoweringError> {
         let idx = prop_index_for_name(name);
-        let key = u16::from(idx);
+        let key = idx;
         if let Some(existing) = self.prop_indices.get(&key) {
             if existing != name {
                 return Err(LoweringError::new(
@@ -973,13 +973,15 @@ impl<'a> Lowerer<'a> {
                     &pattern_params,
                     &self.signal_scope,
                     &self.record_ctors,
-                    &IrMetadata {
-                        field_indices: &self.typed.field_indices,
-                        expr_types: &self.typed.types,
+                    HandlerCtx {
+                        metadata: &IrMetadata {
+                            field_indices: &self.typed.field_indices,
+                            expr_types: &self.typed.types,
+                        },
+                        prop_indices: &mut self.prop_indices,
+                        span: expr.span,
+                        str_interner: &mut intern,
                     },
-                    &mut self.prop_indices,
-                    expr.span,
-                    &mut intern,
                 )?;
                 let closure = ClosureIR::new(handler, bytecode, captured, expr.span);
                 self.closures.insert(handler, closure);

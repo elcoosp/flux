@@ -74,6 +74,30 @@ pub struct SourceExcerpt {
     pub snippet: String,
 }
 
+/// Returns the largest character boundary less than or equal to `index`.
+/// If `index >= s.len()`, returns `s.len()`.
+fn floor_char_boundary(s: &str, mut index: usize) -> usize {
+    if index >= s.len() {
+        return s.len();
+    }
+    while !s.is_char_boundary(index) {
+        index -= 1;
+    }
+    index
+}
+
+/// Returns the smallest character boundary greater than or equal to `index`.
+/// If `index >= s.len()`, returns `s.len()`.
+fn ceil_char_boundary(s: &str, mut index: usize) -> usize {
+    if index >= s.len() {
+        return s.len();
+    }
+    while !s.is_char_boundary(index) {
+        index += 1;
+    }
+    index
+}
+
 impl SourceExcerpt {
     /// Builds an excerpt from a [`Span`] and the source text it points into.
     ///
@@ -91,13 +115,15 @@ impl SourceExcerpt {
         let start = span.start as usize;
         let safe_start = start.min(source.len());
         // Clamp to char boundaries so a mid-UTF-8 span never panics (T-604.11).
-        let line_start = source[..source.floor_char_boundary(safe_start)]
+        let floor_start = floor_char_boundary(source, safe_start);
+        let ceil_start = ceil_char_boundary(source, safe_start);
+        let line_start = source[..floor_start]
             .rfind('\n')
             .map(|i| i + 1)
             .unwrap_or(0);
-        let line_end = source[source.ceil_char_boundary(safe_start)..]
+        let line_end = source[ceil_start..]
             .find('\n')
-            .map(|i| source.ceil_char_boundary(safe_start) + i)
+            .map(|i| ceil_start + i)
             .unwrap_or(source.len());
         let snippet = source[line_start..line_end.min(source.len())]
             .trim()

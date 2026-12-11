@@ -117,3 +117,45 @@ fn none_and_some_zero_are_distinct() {
     let some_zero = compute_node_id(0, ExprTag(7), span(0, 10), Some(0));
     assert_ne!(none, some_zero);
 }
+
+#[test]
+fn source_excerpt_returns_none_for_empty_source() {
+    let result = SourceExcerpt::from_span(span(0, 0), "");
+    assert_eq!(result, None);
+}
+
+#[test]
+fn source_excerpt_extracts_correct_line_and_snippet() {
+    let source = "first line\nsecond line\nthird line";
+    // Point span to "second"
+    let excerpt = SourceExcerpt::from_span(span(11, 17), source);
+    let expected = SourceExcerpt {
+        file_id: 1,
+        byte_start: 11,
+        byte_end: 17,
+        line: 2,
+        col: 1,
+        snippet: "second line".to_owned(),
+    };
+    assert_eq!(excerpt, Some(expected));
+}
+
+#[test]
+fn source_excerpt_handles_mid_utf8_boundary_without_panic() {
+    // "🦀" is 4 bytes: [0xF0, 0x9F, 0xA6, 0x80]
+    let source = "alpha\n🦀 beta\ngamma";
+    // Byte offset 6 is start of 🦀. Byte 7 is mid-character.
+    let mid_span = span(7, 10);
+    let excerpt = SourceExcerpt::from_span(mid_span, source);
+    assert!(excerpt.is_some());
+    let unwrapped = excerpt.unwrap();
+    assert_eq!(unwrapped.snippet, "🦀 beta");
+}
+
+#[test]
+fn source_excerpt_handles_out_of_bounds_span() {
+    let source = "short source";
+    let oob_span = span(999, 1005);
+    let excerpt = SourceExcerpt::from_span(oob_span, source);
+    assert!(excerpt.is_some());
+}

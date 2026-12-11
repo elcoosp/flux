@@ -13,6 +13,7 @@ mod compare;
 mod emit;
 mod tree;
 
+#[cfg(test)]
 mod tests;
 
 #[cfg(test)]

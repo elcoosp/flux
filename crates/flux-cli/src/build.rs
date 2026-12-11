@@ -143,11 +143,9 @@ pub(crate) fn run_with(
             let app_code = match platform {
                 Platform::Ios => {
                     let prelude = "import SwiftUI\n";
-                    let body = if component_code.starts_with(prelude) {
-                        component_code[prelude.len()..].trim_start().to_owned()
-                    } else {
-                        component_code.clone()
-                    };
+                    let body = component_code
+                        .strip_prefix(prelude)
+                        .map_or_else(|| component_code.clone(), |s| s.trim_start().to_owned());
                     format!(
                         "{prelude}\n@main\nstruct {root_comp_name}App: SwiftUI.App {{\n    var body: some Scene {{\n        WindowGroup {{\n            {root_comp_name}()\n        }}\n    }}\n}}\n\n{body}"
                     )

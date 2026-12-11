@@ -855,8 +855,8 @@ impl Pipeline {
             for id in lowered
                 .closures
                 .values()
-                .map(|c| u32::from(c.id))
-                .chain(lowered.prop_thunks.values().map(|c| u32::from(c.id)))
+                .map(|c| c.id)
+                .chain(lowered.prop_thunks.values().map(|c| c.id))
             {
                 next_handler_base = next_handler_base.max(id.saturating_add(1));
             }
@@ -1664,10 +1664,10 @@ mod tests {
         let id_b = *pipeline.file_ids.get(path_b).expect("file B registered");
         let id_c = *pipeline.file_ids.get(path_c).expect("file C registered");
         assert!(
-            u32::from(id_c) > u32::from(id_b),
+            id_c > id_b,
             "monotonic allocation: c's id {} must exceed b's {}",
-            u32::from(id_c),
-            u32::from(id_b)
+            id_c,
+            id_b
         );
     }
 

@@ -36,6 +36,34 @@ type StringInterner<'a> = &'a mut dyn FnMut(&str) -> StringId;
 /// A signal name paired with its assigned [`SignalId`].
 type SignalScope = Vec<(String, SignalId)>;
 
+/// Environment parameters for [`compile_handler_with_params`].
+///
+/// Groups the metadata, registry, span, and string-interner that every handler
+/// compilation needs into a single struct so the function stays within the
+/// four-parameter limit required by the project style guide.
+pub struct HandlerCtx<'a> {
+    /// Type-checker and field-index metadata.
+    pub metadata: &'a IrMetadata<'a>,
+    /// Shared prop-name → index registry for collision detection (audit P2.9).
+    pub prop_indices: &'a mut std::collections::HashMap<u16, String>,
+    /// Source span of the handler (for error reporting).
+    pub span: Span,
+    /// String interner callback.
+    pub str_interner: StringInterner<'a>,
+}
+
+// Manual `Debug`: `str_interner` is a `dyn FnMut` trait object and cannot be
+// derived; it is omitted (it carries no inspectable state worth printing).
+impl std::fmt::Debug for HandlerCtx<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("HandlerCtx")
+            .field("metadata", self.metadata)
+            .field("prop_indices", &*self.prop_indices)
+            .field("span", &self.span)
+            .finish_non_exhaustive()
+    }
+}
+
 /// Bundles the two node-keyed lookup tables the emitter needs from the typed AST
 /// (T-103): resolved field positions (FLUX-072) and inferred expression types.
 /// Grouping them avoids exceeding CLI's parameter-count ceiling and keeps the
@@ -111,10 +139,12 @@ pub fn compile_handler(
         &body.params,
         scope,
         constructors,
-        metadata,
-        prop_indices,
-        span,
-        str_interner,
+        HandlerCtx {
+            metadata,
+            prop_indices,
+            span,
+            str_interner,
+        },
     )
 }
 
@@ -127,11 +157,14 @@ pub fn compile_handler_with_params(
     params: &[flux_parser::Pattern],
     scope: &SignalScope,
     constructors: &HashSet<String>,
-    metadata: &IrMetadata<'_>,
-    prop_indices: &mut std::collections::HashMap<u16, String>,
-    span: Span,
-    str_interner: StringInterner<'_>,
+    ctx: HandlerCtx<'_>,
 ) -> Result<(Vec<u8>, Vec<SignalId>), HandlerCompileError> {
+    let HandlerCtx {
+        metadata,
+        prop_indices,
+        span,
+        str_interner,
+    } = ctx;
     let mut emitter = Emitter::new(prop_indices, scope, constructors, metadata, str_interner);
     // A handler's first declared parameter is the event payload, delivered by
     // the host as `r0` (Appendix E: r0 is the entry payload; both native
@@ -497,7 +530,7 @@ impl<'a> Emitter<'a> {
     /// enclosing `Lowerer` and vice versa (audit P2.9 / theme #2).
     fn intern_prop_index(&mut self, name: &str) -> Result<u16, HandlerCompileError> {
         let idx = prop_index_for_name(name);
-        let key = u16::from(idx);
+        let key = idx;
         if let Some(existing) = self.prop_indices.get(&key) {
             if existing != name {
                 return Err(HandlerCompileError::new(
@@ -2482,13 +2515,15 @@ mod tests {
             &[],
             &scope,
             &HashSet::new(),
-            &IrMetadata {
-                field_indices: &HashMap::new(),
-                expr_types: &HashMap::new(),
+            HandlerCtx {
+                metadata: &IrMetadata {
+                    field_indices: &HashMap::new(),
+                    expr_types: &HashMap::new(),
+                },
+                prop_indices: &mut std::collections::HashMap::new(),
+                span: span(),
+                str_interner: &mut |_s| StringTable::new().intern(_s),
             },
-            &mut std::collections::HashMap::new(),
-            span(),
-            &mut |_s| StringTable::new().intern(_s),
         );
         match result {
             Ok((code, _)) => assert_no_clobbered_const_loads(&code),
@@ -2547,13 +2582,15 @@ mod tests {
             &[],
             &scope,
             &HashSet::new(),
-            &IrMetadata {
-                field_indices: &HashMap::new(),
-                expr_types: &HashMap::new(),
+            HandlerCtx {
+                metadata: &IrMetadata {
+                    field_indices: &HashMap::new(),
+                    expr_types: &HashMap::new(),
+                },
+                prop_indices: &mut std::collections::HashMap::new(),
+                span: span(),
+                str_interner: &mut |_s| StringTable::new().intern(_s),
             },
-            &mut std::collections::HashMap::new(),
-            span(),
-            &mut |_s| StringTable::new().intern(_s),
         );
         let (code, _) = result.expect("match with literal arms must compile");
         // Must contain EQ_I64 (value comparison) in addition to MATCH_TAG.

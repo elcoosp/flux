@@ -246,7 +246,7 @@ fn hostile_text_parts_render_escaped() {
         "\\(live) ${tpl} {brace}",
         "curve \"); evil(); (\"",
     ] {
-        let out = render_string::<MockSwift>(&[text(&text_val)]);
+        let out = render_string::<MockSwift>(&[text(text_val)]);
         assert_single_literal(&out, &format!("text {text_val:?}"));
     }
 }

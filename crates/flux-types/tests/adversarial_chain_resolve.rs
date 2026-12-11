@@ -66,7 +66,7 @@ fn forward_fn_chain_of_10_still_type_checks() {
 #[test]
 fn self_referential_component_returns_error_not_hang() {
     let src = "compo X\n  X()\n";
-    let _ = check(&src);
+    let _ = check(src);
 }
 
 /// Recursive type alias: `type A = | Wrap(A)` (or a self-name alias).
@@ -74,5 +74,5 @@ fn self_referential_component_returns_error_not_hang() {
 #[test]
 fn self_referential_adt_returns_result_not_hang() {
     let src = "type A =\n  | Wrap(A)\nfn f(a: A) -> A { a }\n";
-    let _ = check(&src);
+    let _ = check(src);
 }
