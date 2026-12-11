@@ -59,24 +59,25 @@ jobs:
           sdk_version=$(xcrun --sdk iphonesimulator --show-sdk-version)
           echo "iOS SDK version: $sdk_version"
           xcrun simctl list runtimes
-          pick_runtime() {
-            local id
-            id=$(xcrun simctl list runtimes | grep -E "iOS ${sdk_version} " | head -1 | awk '{print $NF}' | tr -d '()')
-            if [ -z "$id" ]; then
-              id=$(xcrun simctl list runtimes | grep -E 'iOS [0-9]' | tail -1 | awk '{print $NF}' | tr -d '()')
-            fi
-            echo "$id"
+          pick_exact_runtime() {
+            xcrun simctl list runtimes | grep -E "iOS ${sdk_version} " | head -1 | awk '{print $NF}' | tr -d '()'
           }
-          runtime_id=$(pick_runtime)
-          echo "runtime_id=$runtime_id" >> "$GITHUB_OUTPUT"
-          sim_id=$(xcrun simctl create "FluxCI" "$FLUX_SIM_DEVICE" "$runtime_id" 2>/dev/null || true)
-          if [ -z "$sim_id" ]; then
-            echo "Runtime $runtime_id unavailable for $FLUX_SIM_DEVICE; downloading iOS platform..."
+          # The selected Xcode only accepts destinations on its own SDK's
+          # runtime (newer patch runtimes are rejected as ineligible), so
+          # download the SDK-exact runtime first when it is not installed.
+          runtime_id=$(pick_exact_runtime)
+          if [ -z "$runtime_id" ]; then
+            echo "iOS $sdk_version simulator runtime not installed; downloading iOS platform..."
             xcodebuild -downloadPlatform iOS
-            runtime_id=$(pick_runtime)
-            echo "runtime_id=$runtime_id" >> "$GITHUB_OUTPUT"
-            sim_id=$(xcrun simctl create "FluxCI" "$FLUX_SIM_DEVICE" "$runtime_id" 2>/dev/null || true)
+            runtime_id=$(pick_exact_runtime)
           fi
+          if [ -z "$runtime_id" ]; then
+            echo "::error::iOS $sdk_version simulator runtime unavailable after download"
+            xcrun simctl list runtimes
+            exit 1
+          fi
+          echo "runtime_id=$runtime_id" >> "$GITHUB_OUTPUT"
+          sim_id=$(xcrun simctl create "FluxCI" $FLUX_SIM_DEVICE "$runtime_id" 2>/dev/null || true)
           if [ -z "$sim_id" ]; then
             echo "::error::failed to create simulator $FLUX_SIM_DEVICE on runtime $runtime_id"
             xcrun simctl list runtimes

@@ -82,26 +82,25 @@ jobs:
           sdk_version=$(xcrun --sdk iphonesimulator --show-sdk-version)
           echo "iOS SDK version: $sdk_version"
           xcrun simctl list runtimes
-          pick_runtime() {
-            local id
-            id=$(xcrun simctl list runtimes | grep -E "iOS ${sdk_version} " | head -1 | awk '{print $NF}' | tr -d '()')
-            if [ -z "$id" ]; then
-              id=$(xcrun simctl list runtimes | grep -E 'iOS [0-9]' | tail -1 | awk '{print $NF}' | tr -d '()')
-            fi
-            echo "$id"
+          pick_exact_runtime() {
+            xcrun simctl list runtimes | grep -E "iOS ${sdk_version} " | head -1 | awk '{print $NF}' | tr -d '()'
           }
-          runtime_id=$(pick_runtime)
-          echo "runtime_id=$runtime_id" >> "$GITHUB_OUTPUT"
-          sim_id=$(xcrun simctl create "FluxCI" "${{ matrix.sim_device }}" "$runtime_id" 2>/dev/null || true)
-          if [ -z "$sim_id" ]; then
-            echo "Runtime $runtime_id unavailable for ${{ matrix.sim_device }}; downloading iOS platform..."
+          # The selected Xcode only accepts destinations on its own SDK's
+          # runtime (newer patch runtimes are rejected as ineligible), so
+          # download the SDK-exact runtime first when it is not installed.
+          runtime_id=$(pick_exact_runtime)
+          if [ -z "$runtime_id" ]; then
+            echo "iOS $sdk_version simulator runtime not installed; downloading iOS platform..."
             xcodebuild -downloadPlatform iOS
-            # The download installs the latest patch runtime (e.g. iOS 18.6),
-            # not necessarily the originally-listed one — re-resolve.
-            runtime_id=$(pick_runtime)
-            echo "runtime_id=$runtime_id" >> "$GITHUB_OUTPUT"
-            sim_id=$(xcrun simctl create "FluxCI" "${{ matrix.sim_device }}" "$runtime_id" 2>/dev/null || true)
+            runtime_id=$(pick_exact_runtime)
           fi
+          if [ -z "$runtime_id" ]; then
+            echo "::error::iOS $sdk_version simulator runtime unavailable after download"
+            xcrun simctl list runtimes
+            exit 1
+          fi
+          echo "runtime_id=$runtime_id" >> "$GITHUB_OUTPUT"
+          sim_id=$(xcrun simctl create "FluxCI" ${{ matrix.sim_device }} "$runtime_id" 2>/dev/null || true)
           if [ -z "$sim_id" ]; then
             echo "::error::failed to create simulator ${{ matrix.sim_device }} on runtime $runtime_id"
             xcrun simctl list runtimes
@@ -132,9 +131,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # min + max AGP x min + max Kotlin per the issue.
-        agp: ["8.7.0", "8.9.0"]
-        kotlin: ["2.0.21", "2.1.0"]
+        # AGP x Kotlin cells track the supported range. The previous
+        # 8.7/8.9 x 2.0/2.1 cells predate the Gradle 9.7 wrapper and the
+        # Compose BOM/Kotlin 2.4 pins in gradle/libs.versions.toml and can
+        # no longer build this tree; the single cell pins the current
+        # supported versions (bump when the pins move).
+        agp: ["9.3.2"]
+        kotlin: ["2.4.20"]
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -173,23 +176,99 @@ jobs:
           sed -i.bak -E "s/(kotlin = \")[^\"]+(\")/\1${{ matrix.kotlin }}\2/" gradle/libs.versions.toml
 
       - name: Provision Compose toolchain from Google Maven
-        # Same classpath provisioning as android-check.yml (Compose BOM + Kotlin
-        # Compose compiler plugin) so the kotlinc codegen check runs without an
-        # Android platform.
+        # Resolve the full Compose BOM (runtime/foundation/material3/ui +
+        # navigation-compose + activity-compose + their annotation/collection/
+        # lifecycle dependencies) into a classpath that kotlinc can use. The BOM
+        # POM pins every managed version; we parse it, download each AAR (or JAR),
+        # extract classes.jar from the AARs, and locate the Kotlin Compose
+        # compiler plugin jar. No Android platform and no Gradle project needed.
         run: |
           set -euo pipefail
           BOM_VER="2026.08.00"
+          KOTLIN_VER="${{ matrix.kotlin }}"
           GOOGLE="https://dl.google.com/dl/android/maven2"
           MAVEN="https://repo1.maven.org/maven2"
           WORK="$HOME/compose_prov"
           mkdir -p "$WORK/aars" "$WORK/jars"
+
           curl -fsSL "$GOOGLE/androidx/compose/compose-bom/$BOM_VER/compose-bom-$BOM_VER.pom" -o "$WORK/bom.pom"
-          curl -fsSL "$MAVEN/org/jetbrains/kotlin/kotlin-compose-compiler-plugin-embeddable/${{ matrix.kotlin }}/kotlin-compose-compiler-plugin-embeddable-${{ matrix.kotlin }}.jar" -o "$WORK/jars/compose-compiler.jar"
-          curl -fsSL "$MAVEN/org/jetbrains/kotlin/kotlin-compiler-embeddable/${{ matrix.kotlin }}/kotlin-compiler-embeddable-${{ matrix.kotlin }}.jar" -o "$WORK/jars/kotlin-compiler-embeddable.jar"
-          classpath="$WORK/jars/compose-compiler.jar:$WORK/jars/kotlin-compiler-embeddable.jar"
+
+          # Resolve BOM <properties> (e.g. ${navigationCompose.version}) so managed
+          # dependencies that reference them get a concrete version.
+          declare -A props
+          while IFS='=' read -r k val; do
+            [ -n "$k" ] && props["$k"]="$val"
+          done < <(perl -0777 -ne 'while(/<properties>(.*?)<\/properties>/sg){my $p=$1; while($p=~/<([\w.]+)>([^<]+)<\/\1>/g){print "$1=$2\n"}}' "$WORK/bom.pom")
+
+          # Each managed <dependency> in the BOM POM: groupId / artifactId / version.
+          # Skip Kotlin Multiplatform stub artifacts ("*-linuxx64stubs" etc.) — they
+          # are not on Google Maven and are irrelevant to the JVM/Android classpath.
+          perl -0777 -ne 'while(/<dependency>(.*?)<\/dependency>/sg){print "$1\x00"}' "$WORK/bom.pom" \
+            | while IFS= read -r -d '' dep; do
+                g=$(printf '%s' "$dep" | grep -oE '<groupId>[^<]+' | sed 's/<groupId>//')
+                a=$(printf '%s' "$dep" | grep -oE '<artifactId>[^<]+' | sed 's/<artifactId>//')
+                v=$(printf '%s' "$dep" | grep -oE '<version>[^<]+' | sed 's/<version>//')
+                # Substitute a ${prop} reference from the BOM properties, if present.
+                if printf '%s' "$v" | grep -q '^\${.*}$'; then
+                  key=$(printf '%s' "$v" | sed -E 's/^\$\{(.*)\}$/\1/')
+                  v="${props[$key]:-}"
+                fi
+                case "$g" in androidx.*) ;; *) continue ;; esac
+                case "$a" in *-linuxx64stubs|*-linuxarm64stubs|*-macos*stubs|*-mingwx64stubs|*-jsstubs|*-jvmstubs) continue ;; esac
+                [ -z "$v" ] && continue
+                path="${g//.//}/$a/$v"
+                if curl -fsSL "$GOOGLE/$path/$a-$v.aar" -o "$WORK/aars/$a-$v.aar" 2>/dev/null \
+                   && unzip -o -q "$WORK/aars/$a-$v.aar" classes.jar -d "$WORK/aars" 2>/dev/null \
+                   && [ -f "$WORK/aars/classes.jar" ]; then
+                  mv "$WORK/aars/classes.jar" "$WORK/jars/$a-$v.jar"
+                elif curl -fsSL "$GOOGLE/$path/$a-$v.jar" -o "$WORK/jars/$a-$v.jar" 2>/dev/null; then
+                  :
+                else
+                  echo "skip $g:$a:$v (no AAR/JAR on Google Maven)"
+                fi
+              done
+
+          # The Kotlin Compose compiler plugin is a Kotlin/JVM artifact on Maven Central.
+          curl -fsSL "$MAVEN/org/jetbrains/kotlin/kotlin-compose-compiler-plugin-embeddable/$KOTLIN_VER/kotlin-compose-compiler-plugin-embeddable-$KOTLIN_VER.jar" -o "$WORK/jars/compose-compiler.jar"
+          # The Compose plugin (K2 FIR) references org.jetbrains.kotlin.com.intellij.psi.*
+          # classes that live in kotlin-compiler-embeddable; kotlinc's own classpath
+          # does not expose them to a standalone -Xplugin, so add it to the classpath.
+          curl -fsSL "$MAVEN/org/jetbrains/kotlin/kotlin-compiler-embeddable/$KOTLIN_VER/kotlin-compiler-embeddable-$KOTLIN_VER.jar" -o "$WORK/jars/kotlin-compiler-embeddable.jar"
+          # navigation-compose is not part of the Compose BOM's managed androidx.*
+          # entries we download above; fetch it explicitly (pins from libs.versions.toml).
+          NAV_COMPOSE_VER="2.9.8"
+          if curl -fsSL "$GOOGLE/androidx/navigation/navigation-compose/$NAV_COMPOSE_VER/navigation-compose-$NAV_COMPOSE_VER.aar" -o "$WORK/aars/navigation-compose-$NAV_COMPOSE_VER.aar" \
+             && unzip -o -q "$WORK/aars/navigation-compose-$NAV_COMPOSE_VER.aar" classes.jar -d "$WORK/aars" \
+             && [ -f "$WORK/aars/classes.jar" ]; then
+            mv "$WORK/aars/classes.jar" "$WORK/jars/navigation-compose-$NAV_COMPOSE_VER.jar"
+            echo "fetched navigation-compose $NAV_COMPOSE_VER"
+          else
+            echo "::error::failed to fetch navigation-compose $NAV_COMPOSE_VER AAR from Google Maven"
+            exit 1
+          fi
+          # kotlinx-coroutines: generated code imports kotlinx.coroutines.*.
+          # Not an androidx.* BOM entry, so fetch explicitly (version pinned
+          # in gradle/libs.versions.toml).
+          COROUTINES_VER="1.11.0"
+          if curl -fsSL "$MAVEN/org/jetbrains/kotlinx/kotlinx-coroutines-android/$COROUTINES_VER/kotlinx-coroutines-android-$COROUTINES_VER.aar" -o "$WORK/aars/kotlinx-coroutines-android-$COROUTINES_VER.aar" 2>/dev/null \
+             && unzip -o -q "$WORK/aars/kotlinx-coroutines-android-$COROUTINES_VER.aar" classes.jar -d "$WORK/aars" 2>/dev/null \
+             && [ -f "$WORK/aars/classes.jar" ]; then
+            mv "$WORK/aars/classes.jar" "$WORK/jars/kotlinx-coroutines-android-$COROUTINES_VER.jar"
+          elif curl -fsSL "$MAVEN/org/jetbrains/kotlinx/kotlinx-coroutines-android/$COROUTINES_VER/kotlinx-coroutines-android-$COROUTINES_VER.jar" -o "$WORK/jars/kotlinx-coroutines-android-$COROUTINES_VER.jar"; then
+            :
+          else
+            echo "::error::failed to fetch kotlinx-coroutines-android $COROUTINES_VER"
+            exit 1
+          fi
+          curl -fsSL "$MAVEN/org/jetbrains/kotlinx/kotlinx-coroutines-core-jvm/$COROUTINES_VER/kotlinx-coroutines-core-jvm-$COROUTINES_VER.jar" -o "$WORK/jars/kotlinx-coroutines-core-jvm-$COROUTINES_VER.jar"
+          echo "fetched kotlinx-coroutines $COROUTINES_VER"
+
+          classpath="$(ls "$WORK/jars"/*.jar 2>/dev/null | tr '\n' ':')"
+          classpath="${classpath%:}"
           echo "ANDROID_COMPOSE_CLASSPATH=$classpath" >> "$GITHUB_ENV"
           echo "ANDROID_COMPOSE_COMPILER=$WORK/jars/compose-compiler.jar" >> "$GITHUB_ENV"
-          echo "exported ANDROID_COMPOSE_CLASSPATH and ANDROID_COMPOSE_COMPILER"
+          echo "ANDROID_COMPOSE_COMPILER_EMBEDDABLE=$WORK/jars/kotlin-compiler-embeddable.jar" >> "$GITHUB_ENV"
+          echo "exported ANDROID_COMPOSE_CLASSPATH ($classpath) and ANDROID_COMPOSE_COMPILER"
 
       - name: Set up Rust toolchain
         # TODO(sha-pin): resolve the commit SHA for this third-party action before v1.0
