@@ -74,7 +74,11 @@ jobs:
         run: |
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
           yes | sdkmanager --licenses >/dev/null || true
-          sdkmanager "platforms;android-37"
+          if [ -d "$ANDROID_HOME/platforms/android-37" ]; then
+            echo "platforms;android-37 already installed in the runner image"
+          else
+            sdkmanager "platforms;android-37"
+          fi
 
       - name: Provision Compose toolchain from Google Maven
         # Resolve the full Compose BOM (runtime/foundation/material3/ui +

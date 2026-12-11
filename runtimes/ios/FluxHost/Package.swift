@@ -20,12 +20,7 @@ let package = Package(
         .iOS(.v16)
     ],
     products: [
-        // `.dynamic` (not SPM's automatic/static default) so release builds
-        // produce a real `FluxHost.framework` that artifact-publish can wrap
-        // in an xcframework via `xcodebuild -create-xcframework -framework`.
-        // A static product only yields `libFluxHost.a`, which the publish
-        // step cannot consume as a framework.
-        .library(name: "FluxHost", type: .dynamic, targets: ["FluxHost"])
+        .library(name: "FluxHost", targets: ["FluxHost"])
     ],
     dependencies: [
         .package(path: "../../../adapters/ui-swift")

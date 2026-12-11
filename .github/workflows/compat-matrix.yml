@@ -85,6 +85,10 @@ jobs:
           if [ -z "$sim_id" ]; then
             echo "Simulator runtime $runtime_id not installed for ${{ matrix.sim_device }}; downloading iOS platform..."
             xcodebuild -downloadPlatform iOS
+            # The download installs the latest patch runtime (e.g. iOS 18.6),
+            # not necessarily the originally-listed one — re-resolve.
+            runtime_id=$(xcrun simctl list runtimes | grep -E 'iOS [0-9]' | tail -1 | awk '{print $NF}' | tr -d '()')
+            echo "runtime_id=$runtime_id" >> "$GITHUB_OUTPUT"
             sim_id=$(xcrun simctl create "FluxCI" "${{ matrix.sim_device }}" "$runtime_id")
           fi
           echo "sim_id=$sim_id" >> "$GITHUB_OUTPUT"
@@ -131,7 +135,11 @@ jobs:
         run: |
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
           yes | sdkmanager --licenses >/dev/null || true
-          sdkmanager "platforms;android-37"
+          if [ -d "$ANDROID_HOME/platforms/android-37" ]; then
+            echo "platforms;android-37 already installed in the runner image"
+          else
+            sdkmanager "platforms;android-37"
+          fi
 
       - name: Pin AGP + Kotlin in gradle/libs.versions.toml
         # The matrix overrides the version pins so the build exercises min/max.
