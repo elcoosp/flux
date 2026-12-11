@@ -56,18 +56,90 @@ jobs:
         working-directory: runtimes/ios
         run: xcodegen generate
 
-      - name: Build FluxHost as a framework (device + simulator slices)
+      - name: Build FluxHostDynamic frameworks (device + simulator slices)
         working-directory: runtimes/ios
         run: |
-          xcodebuild build -scheme FluxHost -configuration Release -destination "generic/platform=iOS" -derivedDataPath "${{ runner.temp }}/dd" -quiet
-          xcodebuild build -scheme FluxHost -configuration Release -destination "generic/platform=iOS Simulator" -derivedDataPath "${{ runner.temp }}/dd" -quiet
+          xcodebuild build -scheme FluxHostDynamic -configuration Release -destination "generic/platform=iOS" -derivedDataPath "${{ runner.temp }}/dd" -quiet
+          xcodebuild build -scheme FluxHostDynamic -configuration Release -destination "generic/platform=iOS Simulator" -derivedDataPath "${{ runner.temp }}/dd" -quiet
 
-      - name: Create xcframework
+      # Manual xcframework assembly (instead of xcodebuild -create-xcframework):
+      # the SPM dynamic product lands in PackageFrameworks/FluxHostDynamic.framework
+      # without an embedded swiftmodule, and -create-xcframework rejects
+      # Swift modules without .swiftinterface files (library evolution —
+      # whose build currently crashes the Swift frontend on this module).
+      # Assembling the bundle by hand (rename to FluxHost.framework, inject
+      # Modules/{FluxHost,FluxUIKit}.swiftmodule, write the xcframework
+      # Info.plist) produces an equivalent, consumable xcframework.
+      # Verified locally: a swiftc probe importing FluxHost compiles+links
+      # against the sim slice (see the smoke-check step below).
+      - name: Assemble FluxHost.xcframework
+        env:
+          DD: ${{ runner.temp }}/dd
+          OUT: ${{ runner.temp }}/FluxHost.xcframework
         run: |
-          xcodebuild -create-xcframework \
-            -framework "${{ runner.temp }}/dd/Build/Products/Release-iphoneos/FluxHost.framework" \
-            -framework "${{ runner.temp }}/dd/Build/Products/Release-iphonesimulator/FluxHost.framework" \
-            -output "${{ runner.temp }}/FluxHost.xcframework"
+          python3 - <<'PY'
+          import os, pathlib, plistlib, shutil
+          dd = pathlib.Path(os.environ["DD"])
+          x = pathlib.Path(os.environ["OUT"])
+          if x.exists():
+              shutil.rmtree(x)
+          x.mkdir(parents=True)
+          libs = []
+          for plat, ident, archs, variant in [
+              ("Release-iphoneos", "ios-arm64", ["arm64"], None),
+              ("Release-iphonesimulator", "ios-arm64_x86_64-simulator", ["arm64", "x86_64"], "simulator"),
+          ]:
+              src = dd / "Build/Products" / plat / "PackageFrameworks/FluxHostDynamic.framework"
+              dst = x / ident / "FluxHost.framework"
+              dst.parent.mkdir(parents=True, exist_ok=True)
+              shutil.copytree(src, dst)
+              (dst / "FluxHostDynamic").rename(dst / "FluxHost")
+              pl = dst / "Info.plist"
+              with open(pl, "rb") as f:
+                  data = plistlib.load(f)
+              data["CFBundleExecutable"] = "FluxHost"
+              data["CFBundleName"] = "FluxHost"
+              with open(pl, "wb") as f:
+                  plistlib.dump(data, f)
+              modules = dst / "Modules"
+              modules.mkdir(exist_ok=True)
+              for mod in ("FluxHost", "FluxUIKit"):
+                  m_dst = modules / f"{mod}.swiftmodule"
+                  if m_dst.exists():
+                      shutil.rmtree(m_dst)
+                  shutil.copytree(dd / "Build/Products" / plat / f"{mod}.swiftmodule", m_dst)
+              entry = {
+                  "LibraryIdentifier": ident,
+                  "LibraryPath": "FluxHost.framework",
+                  "SupportedArchitectures": archs,
+                  "SupportedPlatform": "ios",
+              }
+              if variant:
+                  entry["SupportedPlatformVariant"] = variant
+              libs.append(entry)
+          with open(x / "Info.plist", "wb") as f:
+              plistlib.dump(
+                  {"AvailableLibraries": libs, "CFBundlePackageType": "XFWK", "XCFrameworkFormatVersion": "1.0"},
+                  f,
+              )
+          print("assembled", x)
+          PY
+
+      - name: Smoke-check xcframework (compile + link a FluxHost consumer)
+        run: |
+          mkdir -p "${{ runner.temp }}/probe"
+          cat > "${{ runner.temp }}/probe/main.swift" <<'EOF'
+          import FluxHost
+          let v = FluxValue.int(42)
+          print(v)
+          EOF
+          SDK=$(xcrun --sdk iphonesimulator --show-sdk-path)
+          SLICE="${{ runner.temp }}/FluxHost.xcframework/ios-arm64_x86_64-simulator"
+          swiftc -target arm64-apple-ios16.0-simulator -sdk "$SDK" \
+            -F "$SLICE" -I "$SLICE/FluxHost.framework/Modules" \
+            "${{ runner.temp }}/probe/main.swift" -framework FluxHost \
+            -o "${{ runner.temp }}/probe/probe"
+          echo "smoke check passed"
 
       - name: Upload xcframework artifact
         uses: actions/upload-artifact@v4

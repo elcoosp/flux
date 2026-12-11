@@ -26,9 +26,10 @@ final class ForEachIdDerivationTests: XCTestCase {
             if FileManager.default.fileExists(atPath: url.path) { return url }
         }
         // This file lives at <repo>/runtimes/ios/Tests/ForEachIdDerivationTests.swift;
-        // three levels up from the file is the repo root.
+        // four levels up from the file is the repo root.
         let sourceFile = URL(fileURLWithPath: #filePath)
         let repoRoot = sourceFile
+            .deletingLastPathComponent() // the source file itself
             .deletingLastPathComponent() // Tests/
             .deletingLastPathComponent() // ios/
             .deletingLastPathComponent() // runtimes/

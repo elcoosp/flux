@@ -20,7 +20,12 @@ let package = Package(
         .iOS(.v16)
     ],
     products: [
-        .library(name: "FluxHost", targets: ["FluxHost"])
+        .library(name: "FluxHost", targets: ["FluxHost"]),
+        // Dynamic twin of the same target, used only by artifact-publish to
+        // produce a real .framework for the xcframework. The app and its
+        // @testable tests link the static product above (a dynamic product
+        // breaks @testable linking: internal symbols are not exported).
+        .library(name: "FluxHostDynamic", type: .dynamic, targets: ["FluxHost"])
     ],
     dependencies: [
         .package(path: "../../../adapters/ui-swift")

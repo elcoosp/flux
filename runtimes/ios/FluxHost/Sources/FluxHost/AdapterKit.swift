@@ -244,6 +244,10 @@ func toRuntime(_ value: FluxUIKit.FluxValue, table: inout MaterializationStringT
             arr.append((propIndex: idx, value: toRuntime(v, table: &table)))
         }
         return .record(arr)
+    @unknown default:
+        // A future FluxUIKit.FluxValue case (library evolution) degrades to
+        // null rather than trapping — props degrade to default (AGENTS §3.5).
+        return .null
     }
 }
 

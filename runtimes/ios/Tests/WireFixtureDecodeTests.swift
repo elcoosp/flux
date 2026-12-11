@@ -22,10 +22,11 @@ private func fixtureDir() -> URL? {
         if FileManager.default.fileExists(atPath: url.path) { return url }
     }
     // This file lives at <repo>/runtimes/ios/Tests/WireFixtureDecodeTests.swift;
-    // three levels up from the file is the repo root. `#filePath` is the
+    // four levels up from the file is the repo root. `#filePath` is the
     // compile-machine path, so this works on any CI runner checkout.
     let sourceFile = URL(fileURLWithPath: #filePath)
     let repoRoot = sourceFile
+        .deletingLastPathComponent() // the source file itself
         .deletingLastPathComponent() // Tests/
         .deletingLastPathComponent() // ios/
         .deletingLastPathComponent() // runtimes/
