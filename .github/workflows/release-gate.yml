@@ -109,13 +109,25 @@ jobs:
     steps:
       - name: Fail if any component gate or the contract freeze did not pass
         run: |
-          # `needs.*.result` is one of: success | failure | cancelled | skipped.
-          for job in rust-check ios-check android-check compat-matrix perf-harness save-photon wire-fuzz website-check parity-check contract-freeze; do
-            result="${{ needs[job].result }}"
-            echo "$job -> $result"
-            if [ "$result" != "success" ]; then
-              echo "::error::release gate blocked by '$job' ($result)"
+          # `needs.<job>.result` is one of: success | failure | cancelled | skipped.
+          # NOTE: the job name cannot be a shell variable inside ${{ }} — GitHub
+          # substitutes expressions before the shell runs, so each result must
+          # be spelled out (`needs[job]` would render empty and block forever).
+          check() {
+            echo "$1 -> $2"
+            if [ "$2" != "success" ]; then
+              echo "::error::release gate blocked by '$1' ($2)"
               exit 1
             fi
-          done
+          }
+          check rust-check "${{ needs['rust-check'].result }}"
+          check ios-check "${{ needs['ios-check'].result }}"
+          check android-check "${{ needs['android-check'].result }}"
+          check compat-matrix "${{ needs['compat-matrix'].result }}"
+          check perf-harness "${{ needs['perf-harness'].result }}"
+          check save-photon "${{ needs['save-photon'].result }}"
+          check wire-fuzz "${{ needs['wire-fuzz'].result }}"
+          check website-check "${{ needs['website-check'].result }}"
+          check parity-check "${{ needs['parity-check'].result }}"
+          check contract-freeze "${{ needs['contract-freeze'].result }}"
           echo "release-gate: all component gates + contract-freeze PASS"
