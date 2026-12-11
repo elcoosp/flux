@@ -308,7 +308,7 @@ fn read_frame_type(bytes: &[u8]) -> Result<(u8, FrameKind, &[u8]), WireError> {
     // Anything newer than us is a forward-compat failure (host built for a
     // future spec); anything older than the minimum is a v1 host, which the
     // project no longer ships. Both reject fail-closed before field decode.
-    if version < PROTOCOL_VERSION_MIN || version > PROTOCOL_VERSION {
+    if !(PROTOCOL_VERSION_MIN..=PROTOCOL_VERSION).contains(&version) {
         return Err(WireError::InvalidTag {
             tag: version,
             context: "frame.version",
@@ -548,14 +548,13 @@ impl HelloFrame {
                 encode_str(&mut w, f);
             }
         }
-        // Pairing token (u16 len + utf8). Encoded last so older decoders that
-        // stop reading after the capabilities still parse this frame; an empty
-        // token is written as a zero-length string (treated as "no token").
-        if let Some(token) = &self.token {
-            encode_str(&mut w, token);
-        } else {
-            w.u16(0);
-        }
+        // Pairing token (version-aware len + utf8: u32 in v3, u16 in v2).
+        // Encoded last so older decoders that stop reading after the
+        // capabilities still parse this frame; an absent token is written as
+        // a zero-length string (treated as "no token"). Must go through
+        // `encode_str` (not a hardcoded `u16(0)`) so the prefix width matches
+        // this frame's version byte.
+        encode_str(&mut w, self.token.as_deref().unwrap_or(""));
         w.into_vec()
     }
 }

@@ -3,7 +3,7 @@
 This document records the canonical cross-platform behavioral decisions so the two native hosts never drift.
 
 ## D8 — Handshake versions
-Only wire protocol v2 is supported (`PROTOCOL_VERSION = 2`). Android `FrameDeserializer.kt` rejects v1.
+Wire protocol v3 is current (`PROTOCOL_VERSION = 3`, ADR-0059); decoders accept v2 and v3 and reject everything else. Android `FrameDeserializer.kt` rejects v1.
 
 ## D9 — Malformed node-kind
 Both decoders degrade per-node: skip the node, emit a diagnostic count, and surface via the error overlay. Never fail the whole frame for one bad node.

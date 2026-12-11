@@ -5,9 +5,11 @@
 //  with the full-tree `Init`. The byte layout matches
 //  `flux_ir_serde::HelloFrame::to_bytes`:
 //
-//      MAGIC(u32 LE = 0x465C5558) | version(u8 = 1) | kind(u8 = 0x01)
-//        | platform(u16 len + utf8) | device(u16 len + utf8)
+//      MAGIC(u32 LE = 0x465C5558) | version(u8 = 3) | kind(u8 = 0x01)
+//        | platform(u32 len + utf8) | device(u32 len + utf8)
 //        | cap_count(u16) [cap triples…]
+//   String lengths are u32 in wire v3 (ADR-0059); the server's Hello decoder
+//   dispatches on the version byte, so the prefix width MUST match it.
 //
 //  Sending this on socket open is what lets the server answer with the tree;
 //  without it the connection hangs (the server only fans out `Init` after a
@@ -16,11 +18,15 @@
 import Foundation
 
 extension Data {
-    /// Appends a `u16` length-prefixed UTF-8 string (Appendix D §D.9).
+    /// Appends a `u32`-length-prefixed UTF-8 string (wire v3, ADR-0059;
+    /// Appendix D §D.9). Only used by the Hello handshake, whose version
+    /// byte is 3, so the prefix width must be the v3 width.
     public mutating func fluxAppendString(_ s: String) {
         let bytes = Data(s.utf8)
         self.append(UInt8(bytes.count & 0xFF))
         self.append(UInt8((bytes.count >> 8) & 0xFF))
+        self.append(UInt8((bytes.count >> 16) & 0xFF))
+        self.append(UInt8((bytes.count >> 24) & 0xFF))
         self.append(bytes)
     }
 }
@@ -121,7 +127,7 @@ public enum HelloFrame {
         data.append(0x55)
         data.append(0x5C)
         data.append(0x46)
-        data.append(0x02) // protocol version (matches dev server PROTOCOL_VERSION)
+        data.append(0x03) // protocol version (matches dev server PROTOCOL_VERSION)
         data.append(0x01) // FrameKind::Hello
         data.fluxAppendString(platform)
         data.fluxAppendString(device)
@@ -145,7 +151,7 @@ public enum HelloFrame {
             data.append(UInt8((features.count >> 8) & 0xFF))
             for feature in features { data.fluxAppendString(feature) }
         }
-        // Pairing token (u16 len + utf8), appended last so older servers that stop
+        // Pairing token (u32 len + utf8 in v3), appended last so older servers that stop
         // reading after the capabilities still parse this frame. An absent token is
         // written as a zero-length string.
         data.fluxAppendString(token ?? "")

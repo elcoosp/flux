@@ -20,8 +20,9 @@
 
 # Frozen wire protocol version (Appendix D). Matches PROTOCOL_VERSION in
 # crates/flux-ir-serde/src/frame.rs, FrameDeserializer.PROTOCOL_VERSION (Android),
-# FrameDeserializer.protocolVersion (iOS). Current wire = 2.
-wire = 2
+# FrameDeserializer.protocolVersion (iOS). Current wire = 3 (ADR-0059: u32
+# length prefixes for user-authored collections; decoders still accept v2).
+wire = 3
 
 # Frozen adapter contract version (AGENTS.md §3.5). Matches
 # adapterContractVersion (iOS FluxUIKit) and ADAPTER_CONTRACT_VERSION (Android

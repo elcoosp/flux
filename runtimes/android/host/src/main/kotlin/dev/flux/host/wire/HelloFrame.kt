@@ -6,10 +6,13 @@ package dev.flux.host.wire
  * `flux_ir_serde::HelloFrame::to_bytes` exactly:
  *
  * ```
- * MAGIC(u32 LE = 0x465C5558) | version(u8 = 2) | kind(u8 = 0x01)
- *   | platform(u16 len + utf8) | device(u16 len + utf8)
- *   | cap_count(u16) [cap triples…] | token(u16 len + utf8)
+ * MAGIC(u32 LE = 0x465C5558) | version(u8 = 3) | kind(u8 = 0x01)
+ *   | platform(u32 len + utf8) | device(u32 len + utf8)
+ *   | cap_count(u16) [cap triples…] | token(u32 len + utf8)
  * ```
+ *
+ * String lengths are u32 in wire v3 (ADR-0059); the server's Hello decoder
+ * dispatches on the version byte, so the prefix width MUST match it.
  *
  * Sending this on socket open is what lets the server answer with the full tree;
  * without it the connection hangs at "connecting" forever (the server only
@@ -36,7 +39,7 @@ public fun helloFrameBytes(
     out.add(0x55.toByte())
     out.add(0x5C.toByte())
     out.add(0x46.toByte())
-    out.add(2) // protocol version (must match flux_ir_serde::PROTOCOL_VERSION = 2, iOS sends 0x02)
+    out.add(3) // protocol version (must match flux_ir_serde::PROTOCOL_VERSION = 3, iOS sends 0x03)
     out.add(0x01) // FrameKind::Hello
     writeStr(out, platform)
     writeStr(out, device)
@@ -54,7 +57,7 @@ public fun helloFrameBytes(
         out.add(((features.size ushr 8) and 0xFF).toByte())
         for (feature in features) writeStr(out, feature)
     }
-    // Pairing token (u16 len + utf8), appended last for backward compatibility.
+    // Pairing token (u32 len + utf8 in v3), appended last for backward compatibility.
     // An absent token is written as a zero-length string.
     writeStr(out, token ?: "")
     return out.toByteArray()
@@ -143,7 +146,11 @@ private fun writeStr(
     s: String,
 ) {
     val bytes = s.toByteArray(Charsets.UTF_8)
+    // u32 LE length prefix (wire v3, ADR-0059) — matches the version byte (3)
+    // this Hello frame carries; the server decoder dispatches on it.
     out.add((bytes.size and 0xFF).toByte())
     out.add(((bytes.size ushr 8) and 0xFF).toByte())
+    out.add(((bytes.size ushr 16) and 0xFF).toByte())
+    out.add(((bytes.size ushr 24) and 0xFF).toByte())
     out.addAll(bytes.toList())
 }
