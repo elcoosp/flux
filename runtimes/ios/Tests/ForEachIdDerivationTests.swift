@@ -17,12 +17,23 @@ import XCTest
 final class ForEachIdDerivationTests: XCTestCase {
 
     /// Locates `tests/isa-vectors/` — checks the `FLUX_ISA_VECTORS` env var,
-    /// then walks up from cwd, then falls back to the known repo-root path.
+    /// then derives the repo root from this source file's compile-time path
+    /// (`#filePath` — robust on CI runners and simulators whose cwd is `/`),
+    /// then walks up from cwd.
     private func vectorDir() -> URL? {
         if let envPath = ProcessInfo.processInfo.environment["FLUX_ISA_VECTORS"] {
             let url = URL(fileURLWithPath: envPath)
             if FileManager.default.fileExists(atPath: url.path) { return url }
         }
+        // This file lives at <repo>/runtimes/ios/Tests/ForEachIdDerivationTests.swift;
+        // three levels up from the file is the repo root.
+        let sourceFile = URL(fileURLWithPath: #filePath)
+        let repoRoot = sourceFile
+            .deletingLastPathComponent() // Tests/
+            .deletingLastPathComponent() // ios/
+            .deletingLastPathComponent() // runtimes/
+        let fromSource = repoRoot.appendingPathComponent("tests/isa-vectors")
+        if FileManager.default.fileExists(atPath: fromSource.path) { return fromSource }
         var dir = URL(fileURLWithPath: FileManager.default.currentDirectoryPath,
             isDirectory: true)
         for _ in 0..<10 {
@@ -32,12 +43,6 @@ final class ForEachIdDerivationTests: XCTestCase {
             }
             dir = dir.deletingLastPathComponent()
         }
-        // Last resort: the test cwd is unknown, but the repo root is a sibling
-        // of the runtimes/ios project dir (xcodebuild cwd defaults to the
-        // user's home or the derived data dir).
-        let repoRoot = URL(fileURLWithPath: "/Users/adm/Documents/Repos/flux")
-        let fallback = repoRoot.appendingPathComponent("tests/isa-vectors")
-        if FileManager.default.fileExists(atPath: fallback.path) { return fallback }
         return nil
     }
 

@@ -12,14 +12,25 @@ import XCTest
 
 @testable import FluxHost
 
-/// Resolves the `fixtures/wire` directory from the `FLUX_WIRE_FIXTURES`
-/// environment variable (set in project.yml for FluxAppTests), then walks up
-/// from cwd as a fallback (mirrors ForEachIdDerivationTests' resolution).
+/// Resolves the `fixtures/wire` directory. Order: `FLUX_WIRE_FIXTURES` env,
+/// then the repo root derived from this source file's compile-time path
+/// (`#filePath` — robust on CI runners and simulators whose cwd is `/`),
+/// then walk up from cwd.
 private func fixtureDir() -> URL? {
     if let envPath = ProcessInfo.processInfo.environment["FLUX_WIRE_FIXTURES"] {
         let url = URL(fileURLWithPath: envPath)
         if FileManager.default.fileExists(atPath: url.path) { return url }
     }
+    // This file lives at <repo>/runtimes/ios/Tests/WireFixtureDecodeTests.swift;
+    // three levels up from the file is the repo root. `#filePath` is the
+    // compile-machine path, so this works on any CI runner checkout.
+    let sourceFile = URL(fileURLWithPath: #filePath)
+    let repoRoot = sourceFile
+        .deletingLastPathComponent() // Tests/
+        .deletingLastPathComponent() // ios/
+        .deletingLastPathComponent() // runtimes/
+    let fromSource = repoRoot.appendingPathComponent("fixtures/wire")
+    if FileManager.default.fileExists(atPath: fromSource.path) { return fromSource }
     var dir = URL(fileURLWithPath: FileManager.default.currentDirectoryPath,
         isDirectory: true)
     for _ in 0..<10 {
@@ -27,12 +38,6 @@ private func fixtureDir() -> URL? {
         if FileManager.default.fileExists(atPath: candidate.path) { return candidate }
         dir = dir.deletingLastPathComponent()
     }
-    // Last resort: the test cwd is unknown (iOS sim defaults to /), but the
-    // repo root is a sibling of the runtimes/ios project dir. This mirrors the
-    // pattern in ForEachIdDerivationTests.
-    let repoRoot = URL(fileURLWithPath: "/Users/adm/Documents/Repos/flux")
-    let fallback = repoRoot.appendingPathComponent("fixtures/wire")
-    if FileManager.default.fileExists(atPath: fallback.path) { return fallback }
     return nil
 }
 
