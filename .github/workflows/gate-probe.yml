@@ -1,0 +1,12 @@
+name: gate-probe
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    name: probe rust-check call
+    uses: ./.github/workflows/rust-check.yml
