@@ -110,9 +110,10 @@ jobs:
       - name: Fail if any component gate or the contract freeze did not pass
         run: |
           # `needs.<job>.result` is one of: success | failure | cancelled | skipped.
-          # NOTE: the job name cannot be a shell variable inside ${{ }} — GitHub
-          # substitutes expressions before the shell runs, so each result must
-          # be spelled out (`needs[job]` would render empty and block forever).
+          # NOTE: the job name cannot be a shell variable inside a GitHub
+          # expression — expressions are substituted before the shell runs, so
+          # each result must be spelled out (a variable there renders empty
+          # and would block forever).
           check() {
             echo "$1 -> $2"
             if [ "$2" != "success" ]; then
