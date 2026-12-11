@@ -1,21 +1,89 @@
 name: Release Plz
 
+# Release PR automation via release-plz, using the canonical config fetched
+# at run time from elcoosp/docs-toolkit (release-plz.toml).
+#
+# This workflow previously called the docs-toolkit reusable workflow with
+# inherited secrets. That failed at runtime: the inherited RELEASE_PLZ_TOKEN
+# PAT no longer has git/refs creation rights in this repo ("Resource not
+# accessible by personal access token" when creating the release branch),
+# and passing an explicit secret override fails workflow startup because
+# the callee does not declare that secret. Inlining the two jobs lets us
+# use the job's own GITHUB_TOKEN (contents:write is granted below).
+# Trade-off: release PRs created by GITHUB_TOKEN do not trigger downstream
+# CI (GitHub anti-recursion rule). To restore PAT-based PRs later: grant
+# the PAT Contents:write on this repository and set GH_TOKEN below to the
+# RELEASE_PLZ_TOKEN secret in both jobs.
+
 on:
   push:
     branches: [main]
 
+permissions:
+  contents: write
+  pull-requests: write
+  id-token: write
+
 jobs:
-  release-plz:
+  release-pr:
+    name: Release PR
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    concurrency:
+      group: release-plz-pr-${{ github.ref }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: release-plz
+      - name: Fetch canonical config
+        run: |
+          SHA=$(git ls-remote https://github.com/elcoosp/docs-toolkit.git main | cut -f1)
+          echo "  docs-toolkit@$SHA"
+          curl -sfL "https://raw.githubusercontent.com/elcoosp/docs-toolkit/$SHA/release-plz.toml" > /tmp/release-plz.toml
+          echo "  config lines: $(wc -l < /tmp/release-plz.toml)"
+      - name: release-plz release-pr
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUST_LOG: info,release_plz_core=debug
+        run: release-plz release-pr --config /tmp/release-plz.toml --forge github --git-token "$GH_TOKEN"
+
+  release:
+    name: Release
     permissions:
       contents: write
-      pull-requests: write
       id-token: write
-    uses: elcoosp/docs-toolkit/.github/workflows/release-plz.yml@main
-    # The reusable workflow reads its GitHub token from RELEASE_PLZ_TOKEN.
-    # The inherited PAT secret currently fails ref creation in this repo
-    # ("Resource not accessible by personal access token" on git/refs), so
-    # pass the job's own GITHUB_TOKEN, which carries the contents:write
-    # grant above. Trade-off: release PRs created by GITHUB_TOKEN do not
-    # trigger downstream CI via GitHub's anti-recursion rule.
-    secrets:
-      RELEASE_PLZ_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    concurrency:
+      group: release-plz-release-${{ github.ref }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: release-plz
+      - name: Fetch canonical config
+        run: |
+          SHA=$(git ls-remote https://github.com/elcoosp/docs-toolkit.git main | cut -f1)
+          echo "  docs-toolkit@$SHA"
+          curl -sfL "https://raw.githubusercontent.com/elcoosp/docs-toolkit/$SHA/release-plz.toml" > /tmp/release-plz.toml
+          echo "  config lines: $(wc -l < /tmp/release-plz.toml)"
+      - name: release-plz release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUST_LOG: info,release_plz_core=debug
+        run: |
+          ARGS=(release --config /tmp/release-plz.toml --forge github --git-token "$GH_TOKEN")
+          release-plz "${ARGS[@]}"
