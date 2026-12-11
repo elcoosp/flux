@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: benchmarks-${{ github.ref }}
   cancel-in-progress: false
 
 env:
@@ -49,8 +49,10 @@ jobs:
         run: cargo bench --no-run --all-targets
 
       - name: Run benchmarks and save baseline
+        # No `--baseline current`: that criterion-only flag is rejected by
+        # libtest-harness bench targets in the workspace (flux-cli --lib).
         run: |
-          cargo bench -- --baseline current
+          cargo bench --all-targets
           # Compact to a portable archive for artifact upload.
           tar -cf criterion-current.tar.zst -I zstd --exclude='*.csv' --exclude='*.json' target/criterion
 
@@ -60,7 +62,7 @@ jobs:
       - name: Compare against baseline
         if: steps.baseline.outcome == 'success'
         run: |
-          critcmp benches-baseline/criterion current || true
+          critcmp benches-baseline/criterion target/criterion || true
 
       - name: Upload current baseline artifact
         uses: actions/upload-artifact@v4
@@ -87,9 +89,9 @@ jobs:
         # `profile.bench.strip=none` avoids the macOS rust-objcopy SIGABRT
         # warning that would otherwise fail under `-D warnings`.
         run: |
-          cargo bench -p flux-differ --bench diff -- 'diff_list_splice' \
+          cargo bench -p flux-differ --bench diff \
             --config 'profile.bench.strip="none"' \
-            --measurement-time 5 --sample-size 20
+            -- 'diff_list_splice' --measurement-time 5 --sample-size 20
 
       - name: Gate assertion
         # Ceiling: generous vs the ~8 ms measured median (12× headroom) but far

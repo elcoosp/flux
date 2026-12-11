@@ -169,10 +169,15 @@ jobs:
           SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           export PATH="$SDK_DIR/cmdline-tools/latest/bin:$PATH"
           yes | sdkmanager --licenses >/dev/null || true
-          if [ -d "$SDK_DIR/platforms/android-37" ]; then
-            echo "platforms;android-37 already installed in the runner image"
+          if ls -d "$SDK_DIR"/platforms/android-37* >/dev/null 2>&1; then
+            echo "android-37 platform present: $(ls -d "$SDK_DIR"/platforms/android-37* | head -1)"
           else
-            sdkmanager "platforms;android-37" || sdkmanager --channel=3 "platforms;android-37"
+            sdkmanager "platforms;android-37.0" || sdkmanager --channel=3 "platforms;android-37.0"
+          fi
+          # AGP compileSdk=37 looks for platforms/android-37; some images ship
+          # only android-37.0+ minor dirs — link the base name if missing.
+          if [ ! -d "$SDK_DIR/platforms/android-37" ] && [ -d "$SDK_DIR/platforms/android-37.0" ]; then
+            ln -s android-37.0 "$SDK_DIR/platforms/android-37"
           fi
           echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
 

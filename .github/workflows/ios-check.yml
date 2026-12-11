@@ -27,7 +27,7 @@ env:
   FLUX_SIM_DEVICE: "iPhone 17 Pro"
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ios-check-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:

@@ -30,6 +30,10 @@ on:
       - "adapters/**"
       - "**.md"
 
+concurrency:
+  group: rust-check-${{ github.ref }}
+  cancel-in-progress: false
+
 permissions:
   contents: read
 

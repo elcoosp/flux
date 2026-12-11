@@ -39,7 +39,7 @@ env:
   FLUX_SIM_DEVICE: "iPhone 17 Pro"
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: perf-harness-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
