@@ -56,9 +56,32 @@ jobs:
       - name: Resolve a simulator
         id: sim
         run: |
-          runtime_id=$(xcrun simctl list runtimes | grep -E 'iOS [0-9]' | tail -1 | awk '{print $NF}' | tr -d '()')
+          sdk_version=$(xcrun --sdk iphonesimulator --show-sdk-version)
+          echo "iOS SDK version: $sdk_version"
+          xcrun simctl list runtimes
+          pick_runtime() {
+            local id
+            id=$(xcrun simctl list runtimes | grep -E "iOS ${sdk_version} " | head -1 | awk '{print $NF}' | tr -d '()')
+            if [ -z "$id" ]; then
+              id=$(xcrun simctl list runtimes | grep -E 'iOS [0-9]' | tail -1 | awk '{print $NF}' | tr -d '()')
+            fi
+            echo "$id"
+          }
+          runtime_id=$(pick_runtime)
           echo "runtime_id=$runtime_id" >> "$GITHUB_OUTPUT"
-          sim_id=$(xcrun simctl create "FluxCI" "$FLUX_SIM_DEVICE" "$runtime_id")
+          sim_id=$(xcrun simctl create "FluxCI" "$FLUX_SIM_DEVICE" "$runtime_id" 2>/dev/null || true)
+          if [ -z "$sim_id" ]; then
+            echo "Runtime $runtime_id unavailable for $FLUX_SIM_DEVICE; downloading iOS platform..."
+            xcodebuild -downloadPlatform iOS
+            runtime_id=$(pick_runtime)
+            echo "runtime_id=$runtime_id" >> "$GITHUB_OUTPUT"
+            sim_id=$(xcrun simctl create "FluxCI" "$FLUX_SIM_DEVICE" "$runtime_id" 2>/dev/null || true)
+          fi
+          if [ -z "$sim_id" ]; then
+            echo "::error::failed to create simulator $FLUX_SIM_DEVICE on runtime $runtime_id"
+            xcrun simctl list runtimes
+            exit 1
+          fi
           echo "sim_id=$sim_id" >> "$GITHUB_OUTPUT"
 
       - name: Build & test FluxApp
@@ -67,12 +90,9 @@ jobs:
 
       - name: Test ui-swift adapter (SPM)
         working-directory: adapters/ui-swift
-        # FLUX-083: expose the shared wire fixture dir so the Swift decoder test
-        # `testSharedUnsupportedVersionFixtureRejected` runs against the committed
-        # `unsupported-version.bin` (cross-language lockstep with Rust/Kotlin).
-        env:
-          FLUX_WIRE_FIXTURES: fixtures/wire
-        run: swift test
+        # xcodebuild (not `swift test`): the package is iOS-only, so tests
+        # must build and run on a simulator destination.
+        run: xcodebuild test -scheme FluxUIKit -destination "id=${{ steps.sim.outputs.sim_id }}"
 
       - name: Remove simulator
         if: always() && steps.sim.outputs.sim_id != ''

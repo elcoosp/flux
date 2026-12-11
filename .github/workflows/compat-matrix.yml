@@ -79,17 +79,33 @@ jobs:
       - name: Resolve a simulator
         id: sim
         run: |
-          runtime_id=$(xcrun simctl list runtimes | grep -E 'iOS [0-9]' | tail -1 | awk '{print $NF}' | tr -d '()')
+          sdk_version=$(xcrun --sdk iphonesimulator --show-sdk-version)
+          echo "iOS SDK version: $sdk_version"
+          xcrun simctl list runtimes
+          pick_runtime() {
+            local id
+            id=$(xcrun simctl list runtimes | grep -E "iOS ${sdk_version} " | head -1 | awk '{print $NF}' | tr -d '()')
+            if [ -z "$id" ]; then
+              id=$(xcrun simctl list runtimes | grep -E 'iOS [0-9]' | tail -1 | awk '{print $NF}' | tr -d '()')
+            fi
+            echo "$id"
+          }
+          runtime_id=$(pick_runtime)
           echo "runtime_id=$runtime_id" >> "$GITHUB_OUTPUT"
           sim_id=$(xcrun simctl create "FluxCI" "${{ matrix.sim_device }}" "$runtime_id" 2>/dev/null || true)
           if [ -z "$sim_id" ]; then
-            echo "Simulator runtime $runtime_id not installed for ${{ matrix.sim_device }}; downloading iOS platform..."
+            echo "Runtime $runtime_id unavailable for ${{ matrix.sim_device }}; downloading iOS platform..."
             xcodebuild -downloadPlatform iOS
             # The download installs the latest patch runtime (e.g. iOS 18.6),
             # not necessarily the originally-listed one — re-resolve.
-            runtime_id=$(xcrun simctl list runtimes | grep -E 'iOS [0-9]' | tail -1 | awk '{print $NF}' | tr -d '()')
+            runtime_id=$(pick_runtime)
             echo "runtime_id=$runtime_id" >> "$GITHUB_OUTPUT"
-            sim_id=$(xcrun simctl create "FluxCI" "${{ matrix.sim_device }}" "$runtime_id")
+            sim_id=$(xcrun simctl create "FluxCI" "${{ matrix.sim_device }}" "$runtime_id" 2>/dev/null || true)
+          fi
+          if [ -z "$sim_id" ]; then
+            echo "::error::failed to create simulator ${{ matrix.sim_device }} on runtime $runtime_id"
+            xcrun simctl list runtimes
+            exit 1
           fi
           echo "sim_id=$sim_id" >> "$GITHUB_OUTPUT"
 
@@ -99,7 +115,9 @@ jobs:
 
       - name: Test ui-swift adapter (SPM)
         working-directory: adapters/ui-swift
-        run: swift test
+        # xcodebuild (not `swift test`): the package is iOS-only, so tests
+        # must build and run on a simulator destination.
+        run: xcodebuild test -scheme FluxUIKit -destination "id=${{ steps.sim.outputs.sim_id }}"
 
       - name: Remove simulator
         if: always() && steps.sim.outputs.sim_id != ''
@@ -133,13 +151,15 @@ jobs:
         # setup-android action currently fails on current images (its
         # sdkmanager invocation references the removed legacy `tools` package).
         run: |
-          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          export PATH="$SDK_DIR/cmdline-tools/latest/bin:$PATH"
           yes | sdkmanager --licenses >/dev/null || true
-          if [ -d "$ANDROID_HOME/platforms/android-37" ]; then
+          if [ -d "$SDK_DIR/platforms/android-37" ]; then
             echo "platforms;android-37 already installed in the runner image"
           else
-            sdkmanager "platforms;android-37"
+            sdkmanager "platforms;android-37" || sdkmanager --channel=3 "platforms;android-37"
           fi
+          echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
 
       - name: Pin AGP + Kotlin in gradle/libs.versions.toml
         # The matrix overrides the version pins so the build exercises min/max.

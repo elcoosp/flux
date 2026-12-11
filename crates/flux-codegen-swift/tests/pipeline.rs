@@ -236,6 +236,13 @@ fn generated_swift_type_checks() {
         eprintln!("swiftc not on PATH; skipping swiftc -typecheck check");
         return;
     }
+    // Generated code imports SwiftUI, which only exists in Apple SDKs. On
+    // Linux runners swiftc exists but has no SwiftUI module, so the check
+    // cannot run there (it runs on macOS, e.g. via the iOS lanes).
+    if !cfg!(target_os = "macos") {
+        eprintln!("not macOS (no SwiftUI module); skipping swiftc -typecheck check");
+        return;
+    }
     let dir = std::env::temp_dir();
     let mut failures: Vec<(String, String)> = Vec::new();
     for (name, src) in examples() {

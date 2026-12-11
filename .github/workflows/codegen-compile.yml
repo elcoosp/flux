@@ -95,13 +95,15 @@ jobs:
         # setup-android action currently fails on current images (its
         # sdkmanager invocation references the removed legacy `tools` package).
         run: |
-          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          export PATH="$SDK_DIR/cmdline-tools/latest/bin:$PATH"
           yes | sdkmanager --licenses >/dev/null || true
-          if [ -d "$ANDROID_HOME/platforms/android-37" ]; then
+          if [ -d "$SDK_DIR/platforms/android-37" ]; then
             echo "platforms;android-37 already installed in the runner image"
           else
-            sdkmanager "platforms;android-37"
+            sdkmanager "platforms;android-37" || sdkmanager --channel=3 "platforms;android-37"
           fi
+          echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
 
       - name: Provision Compose toolchain from Google Maven
         run: bash scripts/provision-compose.sh
