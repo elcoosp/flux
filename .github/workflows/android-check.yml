@@ -149,7 +149,7 @@ jobs:
           # navigation-compose is not part of the Compose BOM's managed androidx.*
           # entries we download above; fetch it explicitly (pins from libs.versions.toml).
           NAV_COMPOSE_VER="2.9.8"
-          if curl -fsSL "$GOOGLE/androidx/navigation/navigation-compose/$NAV_COMPOSE_VER/navigation-compose-$NAV_COMPOSE_VER.aar" -o "$WORK/aars/navigation-compose-$NAV_COMPOSE_VER.aar" \
+          if curl -fsSL "$GOOGLE/androidx/navigation/navigation-compose-android/$NAV_COMPOSE_VER/navigation-compose-android-$NAV_COMPOSE_VER.aar" -o "$WORK/aars/navigation-compose-$NAV_COMPOSE_VER.aar" \
              && unzip -o -q "$WORK/aars/navigation-compose-$NAV_COMPOSE_VER.aar" classes.jar -d "$WORK/aars" \
              && [ -f "$WORK/aars/classes.jar" ]; then
             mv "$WORK/aars/classes.jar" "$WORK/jars/navigation-compose-$NAV_COMPOSE_VER.jar"

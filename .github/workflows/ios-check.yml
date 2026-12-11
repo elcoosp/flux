@@ -77,9 +77,11 @@ jobs:
             exit 1
           fi
           echo "runtime_id=$runtime_id" >> "$GITHUB_OUTPUT"
-          sim_id=$(xcrun simctl create "FluxCI" $FLUX_SIM_DEVICE "$runtime_id" 2>/dev/null || true)
+          xcrun simctl delete "FluxCI" 2>/dev/null || true
+          create_out=$(xcrun simctl create "FluxCI" "$FLUX_SIM_DEVICE" "$runtime_id" 2>&1 || true)
+          sim_id=$(printf '%s' "$create_out" | grep -Eo '[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}' | head -1)
           if [ -z "$sim_id" ]; then
-            echo "::error::failed to create simulator $FLUX_SIM_DEVICE on runtime $runtime_id"
+            echo "::error::failed to create simulator $FLUX_SIM_DEVICE on runtime $runtime_id: $create_out"
             xcrun simctl list runtimes
             exit 1
           fi
