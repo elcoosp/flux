@@ -124,6 +124,7 @@ is_allowlisted() {
 is_test_file() {
   case "$1" in
     *Tests*/*|*Tests/*|*/Tests/*|*tests/*|*/tests/*|*androidTest/*|\
+    */tests.rs|*_tests.rs|\
     *Spec*/*|*Spec.swift|*Spec.kt|*Spec.kts) return 0 ;;
   esac
   return 1
