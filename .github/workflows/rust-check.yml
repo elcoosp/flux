@@ -63,6 +63,14 @@ jobs:
         with:
           components: rustfmt, clippy
 
+      - name: Install fontconfig (flux-devtools-ui gpui/font-kit dependency on Linux)
+        # `yeslogic-fontconfig-sys` (via gpui's font-kit) runs pkg-config for
+        # `fontconfig` at build time; ubuntu runners don't ship the -dev package,
+        # which fails the whole workspace clippy/test build on Linux.
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libfontconfig1-dev
+
       - name: Cache cargo
         # TODO(sha-pin): resolve the commit SHA for this third-party action before v1.0
         uses: Swatinem/rust-cache@v2

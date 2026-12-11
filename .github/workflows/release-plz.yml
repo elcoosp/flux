@@ -11,4 +11,11 @@ jobs:
       pull-requests: write
       id-token: write
     uses: elcoosp/docs-toolkit/.github/workflows/release-plz.yml@main
-    secrets: inherit
+    # The reusable workflow reads its GitHub token from RELEASE_PLZ_TOKEN.
+    # The inherited PAT secret currently fails ref creation in this repo
+    # ("Resource not accessible by personal access token" on git/refs), so
+    # pass the job's own GITHUB_TOKEN, which carries the contents:write
+    # grant above. Trade-off: release PRs created by GITHUB_TOKEN do not
+    # trigger downstream CI via GitHub's anti-recursion rule.
+    secrets:
+      RELEASE_PLZ_TOKEN: ${{ secrets.GITHUB_TOKEN }}

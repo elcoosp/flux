@@ -69,16 +69,16 @@ jobs:
         # so they can never silently drift from the production `Frame::*` API.
         # The generator is idempotent (it skips files that already exist), so a
         # clean run that detects drift fails the step.
-        run: cargo +nightly run --example gen_corpus
+        run: cargo +nightly run --manifest-path fuzz/Cargo.toml --example gen_corpus
 
       - name: Verify seed corpus is in sync with the generator
         # If the generator would create NEW seeds, the committed corpus is stale.
         run: |
           before=$(find fuzz/corpus/decode_frame -name 'real_*' | wc -l)
-          cargo +nightly run --example gen_corpus
+          cargo +nightly run --manifest-path fuzz/Cargo.toml --example gen_corpus
           after=$(find fuzz/corpus/decode_frame -name 'real_*' | wc -l)
           if [ "$before" -ne "$after" ]; then
-            echo "::error::committed wire seed corpus drifted from gen_corpus; run 'cargo +nightly run --example gen_corpus' and commit"
+            echo "::error::committed wire seed corpus drifted from gen_corpus; run 'cargo +nightly run --manifest-path fuzz/Cargo.toml --example gen_corpus' and commit"
             exit 1
           fi
 

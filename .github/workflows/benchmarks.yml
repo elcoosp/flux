@@ -20,7 +20,7 @@ env:
 jobs:
   bench:
     name: Criterion suite + baseline compare
-    runs-on: macos-14
+    runs-on: macos-latest
     # Benchmarks are expensive; only run on demand / main to keep PR minutes sane.
     # release-gate consumes this job's result; skipping would fake a green gate
     if: true
@@ -71,7 +71,7 @@ jobs:
 
   diff-prev-compute-gate:
     name: differ parent/index precompute gate (FLUX-079)
-    runs-on: macos-14
+    runs-on: macos-latest
     # Locks in FLUX-079: the 10k list-splice diff must stay well below the
     # O(n·r·i) blow-up (which would be seconds). Runs on every event so a
     # regression that re-introduces the scan is caught in CI, not on a 10k tree.
@@ -118,7 +118,7 @@ jobs:
 
   save-photon:
     name: save→photon e2e (loopback LANE-H)
-    runs-on: macos-14
+    runs-on: macos-latest
     # FLUX-073 telemetry: drives a real DevServer + headless loopback WebSocket
     # client, edits a synthetic app 60× per tree size, and reports p50/p99 +
     # a JSON MetricRecord. Cheap (~30s for two tree sizes) so it runs on every
