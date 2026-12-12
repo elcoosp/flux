@@ -187,7 +187,9 @@ jobs:
         run: |
           set -euo pipefail
           BOM_VER="2026.08.00"
-          KOTLIN_VER="${{ matrix.kotlin }}"
+          KOTLIN_VER=$(kotlinc -version 2>&1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)
+          if [ -z "$KOTLIN_VER" ]; then KOTLIN_VER="2.4.10"; fi
+          echo "Compose plugin Kotlin version (from kotlinc): $KOTLIN_VER"
           GOOGLE="https://dl.google.com/dl/android/maven2"
           MAVEN="https://repo1.maven.org/maven2"
           WORK="$HOME/compose_prov"
