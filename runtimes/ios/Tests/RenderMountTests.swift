@@ -14,6 +14,20 @@ import FluxUIKit
 @testable import FluxHost
 @testable import FluxApp
 
+/// Polls `condition` every 10ms until it holds or `timeout` elapses.
+/// Replaces fixed `Task.sleep` waits, which are flaky on slower runners
+/// (e.g. the Xcode 16.0 compat cell, where 50-300ms was not enough for
+/// the async dispatch to fold).
+@MainActor
+private func waitUntil(timeout: TimeInterval = 5, _ condition: @MainActor () -> Bool) async -> Bool {
+    let deadline = Date().addingTimeInterval(timeout)
+    while !condition() {
+        if Date() >= deadline { return false }
+        try? await Task.sleep(nanoseconds: 10_000_000)
+    }
+    return true
+}
+
 /// Builds a primitive `ShadowNode` for the mount tests.
 @MainActor
 private func mountNode(
@@ -276,7 +290,10 @@ final class RenderMountTests: XCTestCase {
         // capability writes the target to signal 97 and reconcileDirty re-filters,
         // building and showing the settings screen.
         executor.dispatch(FluxEvent(handlerId: 100, nodeId: 20))
-        try? await Task.sleep(nanoseconds: 300_000_000)
+        _ = await waitUntil {
+            let host = executor.view(for: 20) as? RouterHostView
+            return host?.nav.viewControllers.first !== beforeScreen
+        }
 
         guard let afterHost = executor.view(for: 20) as? RouterHostView else {
             XCTFail("router root view must still be a RouterHostView after navigation")
@@ -363,8 +380,12 @@ final class RenderMountTests: XCTestCase {
             signals: [], span: FluxSpan(fileId: 0, start: 0, end: 0), excerpt: nil)
         executor.registerHandler(100, closure: closure, bytecode: navigateBytecode)
 
+        let beforeScreen = beforeHost.nav.viewControllers.first
         executor.dispatch(FluxEvent(handlerId: 100, nodeId: 20))
-        try? await Task.sleep(nanoseconds: 300_000_000)
+        _ = await waitUntil {
+            let host = executor.view(for: 20) as? RouterHostView
+            return host?.nav.viewControllers.first !== beforeScreen
+        }
 
         guard let afterHost = executor.view(for: 20) as? RouterHostView else {
             XCTFail("router root view must still be a RouterHostView after navigation")
@@ -525,7 +546,10 @@ final class RenderMountTests: XCTestCase {
         // `@MainActor` Task and reconciles when it completes, so we must yield to
         // let that Task finish before asserting (mirrors Android's runCurrent()).
         executor.dispatch(FluxEvent(handlerId: 1, nodeId: forEachId))
-        try? await Task.sleep(nanoseconds: 100_000_000)
+        _ = await waitUntil {
+            if case let .list(items) = executor.graph.read(listSignal) { return !items.isEmpty }
+            return false
+        }
         XCTAssertNil(executor.lastError, "append handler must not fault: \(String(describing: executor.lastError))")
 
         // The list signal must have grown to one element...

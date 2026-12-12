@@ -17,6 +17,20 @@ import FluxUIKit
 
 @testable import FluxHost
 
+/// Polls `condition` every 10ms until it holds or `timeout` elapses.
+/// Replaces fixed `Task.sleep` waits, which are flaky on slower runners
+/// (e.g. the Xcode 16.0 compat cell, where 50-300ms was not enough for
+/// the async dispatch to fold).
+@MainActor
+private func waitUntil(timeout: TimeInterval = 5, _ condition: @MainActor () -> Bool) async -> Bool {
+    let deadline = Date().addingTimeInterval(timeout)
+    while !condition() {
+        if Date() >= deadline { return false }
+        try? await Task.sleep(nanoseconds: 10_000_000)
+    }
+    return true
+}
+
 final class AsyncResolverTests: XCTestCase {
     /// Bytecode (iOS CALL_CAP is 9 bytes: op, result, cap u32 LE, method u16 LE,
     /// args — matching `Opcodes.callCap` operandLen 8):
@@ -47,8 +61,8 @@ final class AsyncResolverTests: XCTestCase {
     func testPassthroughResolverEchoesCellId() async {
         let executor = self.executor(resolver: PassthroughAsyncResolver())
         executor.dispatch(FluxEvent(handlerId: 1, nodeId: 0))
-        // Passthrough is synchronous; give the Task a tick to fold signals.
-        try? await Task.sleep(nanoseconds: 50_000_000)
+        // Passthrough is synchronous; poll briefly for the Task to fold signals.
+        _ = await waitUntil { executor.graph.read(2) != nil }
 
         guard case let .int(cellId) = executor.graph.read(2) else {
             XCTFail("signal 2 must hold the echoed cell id under Passthrough")
@@ -70,7 +84,7 @@ final class AsyncResolverTests: XCTestCase {
         let executor = self.executor(resolver: resolver)
         let start = Date()
         executor.dispatch(FluxEvent(handlerId: 1, nodeId: 0))
-        try? await Task.sleep(nanoseconds: 150_000_000)
+        _ = await waitUntil { executor.graph.read(2) == .null }
         let elapsed = Date().timeIntervalSince(start)
 
         XCTAssert(waited, "the resolver's suspend closure must have been awaited")
@@ -88,7 +102,7 @@ final class AsyncResolverTests: XCTestCase {
         })
         let executor = self.executor(resolver: resolver)
         executor.dispatch(FluxEvent(handlerId: 1, nodeId: 0))
-        try? await Task.sleep(nanoseconds: 100_000_000)
+        _ = await waitUntil { executor.graph.read(2) == .int(marker) }
 
         XCTAssertEqual(executor.graph.read(2), .int(marker), "handler resumes with the resolver's value")
     }

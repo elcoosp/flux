@@ -112,7 +112,7 @@ jobs:
 
       - name: Build & test FluxApp
         working-directory: runtimes/ios
-        run: xcodebuild test -scheme FluxApp -destination "id=${{ steps.sim.outputs.sim_id }}" -quiet
+        run: xcodebuild test -scheme FluxApp -destination "id=${{ steps.sim.outputs.sim_id }}"
 
       - name: Test ui-swift adapter (SPM)
         working-directory: adapters/ui-swift
