@@ -122,6 +122,8 @@ jobs:
             xcrun xcresulttool get test-results summary --path "${{ runner.temp }}/FluxApp.xcresult" || true
             echo "--- xcresulttool tests (failures) ---"
             xcrun xcresulttool get test-results tests --path "${{ runner.temp }}/FluxApp.xcresult" || true
+            echo "--- crash logs in bundle ---"
+            find "${{ runner.temp }}/FluxApp.xcresult" -name "*.crash" -print -exec head -n 120 {} \; || true
           fi
           exit $code
 
