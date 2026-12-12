@@ -16,6 +16,7 @@ name: compat-matrix
 
 on:
   workflow_call:
+  workflow_dispatch:
   push:
     branches: ["**"]
     paths:
@@ -112,7 +113,17 @@ jobs:
 
       - name: Build & test FluxApp
         working-directory: runtimes/ios
-        run: xcodebuild test -scheme FluxApp -destination "id=${{ steps.sim.outputs.sim_id }}"
+        run: |
+          set +e
+          xcodebuild test -scheme FluxApp -destination "id=${{ steps.sim.outputs.sim_id }}" -resultBundlePath "${{ runner.temp }}/FluxApp.xcresult"
+          code=$?
+          if [ $code -ne 0 ]; then
+            echo "--- xcresulttool summary ---"
+            xcrun xcresulttool get test-results summary --path "${{ runner.temp }}/FluxApp.xcresult" || true
+            echo "--- xcresulttool tests (failures) ---"
+            xcrun xcresulttool get test-results tests --path "${{ runner.temp }}/FluxApp.xcresult" || true
+          fi
+          exit $code
 
       - name: Test ui-swift adapter (SPM)
         working-directory: adapters/ui-swift
