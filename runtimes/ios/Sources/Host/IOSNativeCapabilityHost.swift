@@ -112,11 +112,11 @@ public final class IOSNativeCapabilityHost: NativeCapabilityHost {
         let center = UNUserNotificationCenter.current()
         center.requestAuthorization(options: [.alert, .sound, .badge]) { [weak self] granted, _ in
             // Outcome lands in signal 42 (well-known push-token signal) as a boolean.
-            // The completion fires off the main actor; the FluxHost signal store is
-            // main-actor confined, so dispatch back to main (ADR-0027).
-            Task { @MainActor in
-                self?.pushAuthorized = granted
-            }
+            // `pushAuthorized` is `nonisolated(unsafe)`: single-writer (this
+            // completion), read from the main-actor-confined callers. Writing
+            // it directly here avoids sending the completion's `granted`
+            // parameter across an isolation boundary (rejected by Swift 6.0).
+            self?.pushAuthorized = granted
         }
         // Synchronous result: the request was dispatched (a real OS call was made).
         return .bool(true)
