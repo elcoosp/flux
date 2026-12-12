@@ -51,7 +51,7 @@ public protocol VMTelemetrySink: AnyObject {
 ///
 /// Mirrors `flux_ir_serde::TelemetryEvent` (Appendix D §D.12 §2.2). Source-span
 /// enrichment happens server-side, so these carry raw IDs only.
-public enum TelemetryEvent {
+public enum TelemetryEvent: Sendable {
     /// Emitted after each VM instruction executes.
     case vmStep(bytecodeOffset: UInt32, opcode: UInt8, registers: [FluxValue], gasRemaining: UInt32)
     /// Emitted when a signal's value changes.
@@ -214,7 +214,11 @@ public enum DebugCommand {
 /// bridge serializes onto its own queue and batches (every 16 ms or on a
 /// 10-event threshold) so instrumentation never blocks the VM or UI thread
 /// (spec §3.3).
-public final class TelemetryBridge: VMTelemetrySink {
+// @unchecked Sendable: every piece of mutable state (`pending`,
+// `flushTimer`) is confined to the serial `queue` — all access happens
+// inside queue.async/queue.sync blocks — so concurrent `emit` calls from
+// any thread are race-free without locks.
+public final class TelemetryBridge: VMTelemetrySink, @unchecked Sendable {
     /// Flush once this many events accumulate in the batch.
     private static let batchSize = 10
     /// Maximum time an event waits in the batch before a flush is forced.
