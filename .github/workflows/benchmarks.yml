@@ -40,9 +40,9 @@ jobs:
         run: |
           git fetch origin main:main-ref || true
           mkdir -p benches-baseline
-          git show main-ref:target/criterion-baseline.tar.zst > benches-baseline/baseline.tar.zst 2>/dev/null || true
-          if [ -s benches-baseline/baseline.tar.zst ]; then
-            tar -xf benches-baseline/baseline.tar.zst -C benches-baseline || true
+          git show main-ref:target/criterion-baseline.tar.gz > benches-baseline/baseline.tar.gz 2>/dev/null || true
+          if [ -s benches-baseline/baseline.tar.gz ]; then
+            tar -xzf benches-baseline/baseline.tar.gz -C benches-baseline || true
           fi
 
       - name: Build benchmarks (do not run yet)
@@ -54,7 +54,7 @@ jobs:
         run: |
           cargo bench --all-targets
           # Compact to a portable archive for artifact upload.
-          tar -cf criterion-current.tar.zst -I zstd --exclude='*.csv' --exclude='*.json' target/criterion
+          tar -czf criterion-current.tar.gz --exclude='*.csv' --exclude='*.json' target/criterion
 
       - name: Install critcmp
         run: cargo install critcmp --locked || true

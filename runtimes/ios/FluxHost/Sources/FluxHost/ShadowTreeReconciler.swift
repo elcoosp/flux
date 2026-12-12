@@ -399,7 +399,7 @@ struct ShadowTreeReconciler {
                         x: Double($0.frame.origin.x),
                         y: Double($0.frame.origin.y),
                         width: Double($0.frame.size.width),
-                        height: Double($0.frame.size.height),
+                        height: Double($0.frame.size.height)
                     )
                 }
                 fluxDevtoolsEmit(.viewMutation(nodeId: nodeId, nativeViewId: UInt64(nodeId), parentId: parentId, mutationKind: 0, frame: rect, componentName: componentNames[node.componentId] ?? "?"))
@@ -483,7 +483,7 @@ struct ShadowTreeReconciler {
                 x: Double($0.frame.origin.x),
                 y: Double($0.frame.origin.y),
                 width: Double($0.frame.size.width),
-                height: Double($0.frame.size.height),
+                height: Double($0.frame.size.height)
             )
         }
         fluxDevtoolsEmit(
@@ -493,7 +493,7 @@ struct ShadowTreeReconciler {
                 parentId: parentId,
                 mutationKind: 0,
                 frame: rect,
-                componentName: componentNames[node.componentId] ?? "?",
+                componentName: componentNames[node.componentId] ?? "?"
             )
         )
         for child in node.children {

@@ -244,6 +244,20 @@ jobs:
              && [ -f "$WORK/aars/classes.jar" ]; then
             mv "$WORK/aars/classes.jar" "$WORK/jars/navigation-compose-$NAV_COMPOSE_VER.jar"
             echo "fetched navigation-compose $NAV_COMPOSE_VER"
+          # NavHostController/Navigator/NavGraphBuilder live in the
+          # navigation-runtime/-common Android artifacts (transitive deps
+          # of navigation-compose that the BOM download does not cover).
+          for nav_art in navigation-runtime navigation-common; do
+            if curl -fsSL "$GOOGLE/androidx/navigation/$nav_art-android/$NAV_COMPOSE_VER/$nav_art-android-$NAV_COMPOSE_VER.aar" -o "$WORK/aars/$nav_art-android-$NAV_COMPOSE_VER.aar" \
+               && unzip -o -q "$WORK/aars/$nav_art-android-$NAV_COMPOSE_VER.aar" classes.jar -d "$WORK/aars" \
+               && [ -f "$WORK/aars/classes.jar" ]; then
+              mv "$WORK/aars/classes.jar" "$WORK/jars/$nav_art-android-$NAV_COMPOSE_VER.jar"
+              echo "fetched $nav_art-android $NAV_COMPOSE_VER"
+            else
+              echo "::error::failed to fetch $nav_art-android $NAV_COMPOSE_VER AAR from Google Maven"
+              exit 1
+            fi
+          done
           else
             echo "::error::failed to fetch navigation-compose $NAV_COMPOSE_VER AAR from Google Maven"
             exit 1
