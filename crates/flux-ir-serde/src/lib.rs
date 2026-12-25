@@ -20,9 +20,7 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs, missing_debug_implementations, rust_2018_idioms)]
 // The crate's public API (`Frame`, `*Frame`, `FrameKind`, `MAGIC`, `FLAG_*`, …)
-// is consumed by downstream crates (devserver/codegen), so `unreachable_pub`
 // is a false positive here; the items are intentionally exposed.
-#![allow(unreachable_pub)]
 
 mod encode;
 mod frame;
@@ -37,9 +35,9 @@ pub use frame::{
     InternStringFrame, MAGIC, PROTOCOL_VERSION, STRING_ID_CANONICAL_CEILING, StringInternedFrame,
 };
 pub use frame::{
-    FLAG_FULL_TREE, FLAG_HAS_SRC_MAP_DELTA, FLAG_HAS_STATE_DELTA, FLAG_HAS_STRING_DELTA,
-    FLAG_HEARTBEAT, FLAG_NODE_HAS_SIGNAL_DEPS, FRAME_DELTA, FRAME_ERROR, FRAME_HEARTBEAT,
-    FRAME_HELLO, FRAME_INIT, FRAME_INTERN_STRING, FRAME_STRING_INTERNED,
+    FLAG_ERROR, FLAG_FULL_TREE, FLAG_HAS_SRC_MAP_DELTA, FLAG_HAS_STATE_DELTA,
+    FLAG_HAS_STRING_DELTA, FLAG_HEARTBEAT, FLAG_NODE_HAS_SIGNAL_DEPS, FRAME_DELTA, FRAME_ERROR,
+    FRAME_HEARTBEAT, FRAME_HELLO, FRAME_INIT, FRAME_INTERN_STRING, FRAME_STRING_INTERNED,
 };
 pub use resume::{AwaitSuspendFrame, FRAME_AWAIT_SUSPEND, FRAME_RESUME, ResumeFrame};
 pub use telemetry::{
