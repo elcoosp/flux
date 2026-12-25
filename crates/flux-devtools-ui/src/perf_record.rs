@@ -210,15 +210,6 @@ pub fn render_timeline_body(rows: &[FlameRow], record_count: usize) -> Vec<AnyEl
     out
 }
 
-/// Convenience: build the rows from a record slice and render the pane body.
-#[must_use]
-#[allow(dead_code)] // retained for tests / alternate pane renderers
-pub fn render_pane_rows(records: &[MetricRecord]) -> Vec<AnyElement> {
-    let rows = flame_rows(records);
-    let count = records.len();
-    render_timeline_body(&rows, count)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -233,7 +224,8 @@ mod tests {
     fn empty_stream_renders_empty_state() {
         let rows = flame_rows(&[]);
         assert!(rows.is_empty());
-        let body = render_pane_rows(&[]);
+        let rows = flame_rows(&[]);
+        let body = render_timeline_body(&rows, 0);
         // Header rows (3) + one empty-state row.
         assert_eq!(body.len(), 4);
     }
