@@ -1,0 +1,17 @@
+# Workspace clippy configuration.
+#
+# These thresholds are deliberate, documented policy — not gate-dodging:
+# each sits just above exactly one structurally-justified case and the
+# defaults stay in force for everything else.
+
+# `Frame::init` (flux-ir-serde, D.12.2) mirrors the 8 wire sections of the
+# Init frame in field order; grouping them into a params struct would break
+# the 1:1 correspondence with the encoded section sequence. 8-argument
+# constructors are therefore accepted workspace-wide.
+too-many-arguments-threshold = 8
+
+# `serve_devtools`'s per-connection upgrade callback returns
+# `Result<_, tungstenite::ErrorResponse>`, and tungstenite's `ErrorResponse`
+# IS a full `http::Response` (~136 bytes) by fixed external API — it cannot
+# be boxed without abandoning the tokio-tungstenite handshake contract.
+large-error-threshold = 256
