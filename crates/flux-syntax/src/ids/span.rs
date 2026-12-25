@@ -1,4 +1,3 @@
-#![allow(clippy::module_inception)] // submodule named for its single responsibility (Span lives in 'span').
 use super::fnv::*;
 use serde::{Deserialize, Serialize};
 ///
