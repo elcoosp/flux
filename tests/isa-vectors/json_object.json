@@ -1,0 +1,10 @@
+{
+  "name": "json_object",
+  "description": "T-316.3 shared JSON-to-record fixture (FLUX-047 Http.getJson / postJson; audit P2.27): each member KEY maps to the canonical prop_index_for_name(key) record index and the member VALUE to the field value, so handler GET_FIELDs — which compile the same canonical index (flux-ir/src/lower/bytecode.rs) — read Http.getJson results directly.",
+  "json_text": "{\"a\": 1, \"b\": \"x\"}",
+  "expected_fields": [
+    { "key": "a", "prop_index": 10540, "value": { "type": "Int", "value": 1 } },
+    { "key": "b", "prop_index": 11749, "value": { "type": "Str", "value": 218910855 } }
+  ],
+  "notes": "prop_index = FNV-1a-32(key) & 0xFFFF (Appendix C, flux_ir::lower::prop_index_for_name; Kotlin PropsIndex.propIndexForName; Swift Props.propIndex). Str value = FNV-1a-32('x') & 0x0FFFFFFF, the id both hosts' local FluxValueJson interners produce. Fields are sorted ascending by prop_index so the record layout is deterministic and byte-identical on both hosts. Not a VM conformance vector: the VM runners skip files without bytecode_hex."
+}
