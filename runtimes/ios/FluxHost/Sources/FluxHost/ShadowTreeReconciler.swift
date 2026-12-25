@@ -101,6 +101,20 @@ struct ShadowTreeReconciler {
     /// always removes the last element (FLUX-072 remove bug).
     private var forEachRowContext: [UInt32: (slot: UInt32, element: FluxValue)] = [:]
 
+    /// Bounded history of ForEach row ids destroyed since their last
+    /// (re-)creation, mapped to the `itemSlot` they seeded. Drives
+    /// `isStaleForEachRow`: an event targeting a destroyed row must be dropped,
+    /// because the view cannot emit it anymore and running its handler would
+    /// act on a stale shared `itemSlot` — removing the WRONG row (the C12 /
+    /// FLUX-092 bug class). Entries for re-created ids are harmless: the
+    /// predicate also requires the id to be absent from `forEachRowContext`,
+    /// and the cap bounds the dictionary for long editing sessions. Mirrors
+    /// the Kotlin host's `ShadowTree.destroyedRowSlots`.
+    private var destroyedRowSlots: [UInt32: UInt32] = [:]
+
+    /// Cap on `destroyedRowSlots`; oldest entries evict in insertion order.
+    private static let destroyedRowHistoryCap = 512
+
     /// Creates a reconciler bound to `registry` and `executor`.
     /// `table` is the shared string table (same instance as the executor's)
     /// so strings interned at dispatch time resolve at materialize time.
@@ -854,6 +868,17 @@ struct ShadowTreeReconciler {
         forEachRowContext[nodeId]
     }
 
+    /// True when `nodeId` belonged to a ForEach row that has since been
+    /// destroyed (T-330) and has not been re-created since. Events targeting
+    /// such ids are stale: the view cannot emit them anymore, and running
+    /// their handler would act on a stale shared `itemSlot` — mutating the
+    /// WRONG row (the C12 / FLUX-092 bug class). The executor drops such
+    /// events instead of dispatching them. Mirrors the Kotlin host's
+    /// `ShadowTree.isStaleForEachRow`.
+    func isStaleForEachRow(_ nodeId: UInt32) -> Bool {
+        destroyedRowSlots[nodeId] != nil && forEachRowContext[nodeId] == nil
+    }
+
     /// Builds (or refreshes) the children of `node` and returns their views,
     /// in declared order.
     private mutating func collectChildViews(of node: ShadowNode, nodes: [UInt32: ShadowNode], report: inout ReconcileReport) -> [AnyObject] {
@@ -1137,6 +1162,17 @@ struct ShadowTreeReconciler {
     /// per-node ones that accumulate across an editing session.
     private mutating func cleanupSideTables(for id: UInt32) {
         signalDeps.removeValue(forKey: id)
+        // T-330: remember destroyed rows (bounded) so a queued event targeting
+        // them can be recognised as stale and dropped (see `isStaleForEachRow`).
+        if let (slot, _) = forEachRowContext[id] {
+            destroyedRowSlots[id] = slot
+            // Each destroy records at most one id, so a single eviction keeps
+            // the dictionary at the cap.
+            if destroyedRowSlots.count > Self.destroyedRowHistoryCap,
+               let oldest = destroyedRowSlots.keys.first {
+                destroyedRowSlots.removeValue(forKey: oldest)
+            }
+        }
         forEachRowContext.removeValue(forKey: id)
         // `thunkHandlerToNode` is keyed by handler id, not node id; drop every
         // entry that maps back to this node.
