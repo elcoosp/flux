@@ -151,6 +151,13 @@ pub enum Scenario {
     /// against until a physical-device runner exists (then add `IosLanE2e` /
     /// `AndroidLanE2e` scenarios).
     LoopbackE2e,
+    /// **FLUX-056:** the dev-loop frame core, measured in-process with no
+    /// transport or device: reference-VM dispatch of a real lowered handler →
+    /// `DispatchReport` wire frame → server minimal-patch emission → `Delta`
+    /// serialization. This is the honest server-side baseline for one scroll
+    /// frame on a large list until a device runner exists; the on-device
+    /// tiers add view mutation, layout and raster on top of it.
+    DevLoopCore,
 }
 
 /// A kind of measurement, mirroring PRD-J's instrumented signals.
@@ -176,6 +183,12 @@ pub enum MetricKind {
     /// headless loopback WebSocket client (no device). The headline "does hot
     /// reload feel instant?" number from the spec's `Save → pixels` budget.
     SaveToPhoton,
+    /// **FLUX-056:** one large-list scroll frame — VM dispatch of the real
+    /// lowered scroll handler + `DispatchReport` + server minimal-patch diff +
+    /// `Delta` serialization, measured at the 1k/10k-row scale points on the
+    /// expanded (non-virtualized) list tree. The scroll-frame budget this
+    /// kind gates lives in [`crate::gate::Budgets::v1`].
+    LargeListScroll,
 }
 
 /// A complete, aggregated performance record for one `(scenario, kind)` pair.
