@@ -98,9 +98,10 @@ if [[ -n "${SIM_ID:-}" ]] && command -v xcodebuild >/dev/null 2>&1; then
   {
     xcodebuild test -scheme FluxApp \
       -destination "platform=iOS Simulator,id=$SIM_ID" \
-      -only-testing 'FluxAppTests/RenderPerfHarnessTests' 2>&1 || true
+      -only-testing 'FluxAppTests/RenderPerfHarnessTests' \
+      -only-testing 'FluxAppTests/DeclarativeRenderPerfHarnessTests' 2>&1 || true
   } | grep 'RENDER_PERF' >> "$RECORDS_FILE" || true
-  echo "  iOS xcodebuild run complete (record, if any, captured above)"
+  echo "  iOS xcodebuild run complete (records, if any, captured above: imperative + ADR-0048 declarative tier legs)"
 else
   echo "  SKIP: no booted iOS simulator in this environment (FLUX-066 needs a sim)"
 fi
