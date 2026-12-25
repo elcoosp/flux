@@ -175,6 +175,14 @@ pub fn lower_with_handler_base(
     Ok(lowerer.finish())
 }
 
+/// The lowered prop fields of one call site plus the original prop value
+/// expressions (the latter feed the ADR-0027 T14 prop thunk, so the compiled
+/// thunk reads the same expressions the props came from).
+type CallProps<'arg> = (
+    Vec<(flux_syntax::PropIdx, Value)>,
+    Vec<(flux_syntax::PropIdx, &'arg flux_parser::Expr)>,
+);
+
 /// State threaded through a single [`lower`] run.
 struct Lowerer<'a> {
     typed: &'a TypedAST,
@@ -428,7 +436,6 @@ impl<'a> Lowerer<'a> {
                 }
                 Ok(())
             }
-            #[allow(unreachable_patterns)]
             _ => Ok(()),
         }
     }
@@ -531,7 +538,6 @@ impl<'a> Lowerer<'a> {
                 flux_parser::BlockItem::Expr(_) => {
                     // Non-UI expression: no child node (see note above).
                 }
-                #[allow(unreachable_patterns)]
                 _ => {}
             }
         }
@@ -637,7 +643,6 @@ impl<'a> Lowerer<'a> {
                     .flat_map(|(idx, child)| match child {
                         Child::Node(id) => vec![(Key::from(idx as u64), id)],
                         Child::Splice { items } => items,
-                        #[allow(unreachable_patterns)]
                         _ => vec![],
                     })
                     .collect();
@@ -717,7 +722,6 @@ impl<'a> Lowerer<'a> {
     }
 
     /// Lowers a call `callee(args) { trailing }` into a single [`Child::Node`].
-    #[allow(clippy::too_many_lines)]
     fn lower_call(
         &mut self,
         expr: &flux_parser::Expr,
@@ -784,53 +788,11 @@ impl<'a> Lowerer<'a> {
         };
 
         // Build props from positional + named args, plus any trailing block
-        // prop entries. Positional args take the next sequential PropIdx;
-        // named args map to a stable PropIdx derived from their name so the
-        // prop layout is stable across edits.
-        let mut fields: Vec<(flux_syntax::PropIdx, Value)> = Vec::new();
-        // Original prop value expressions, retained for the ADR-0027 T14 prop
-        // thunk (the compiled thunk reads the same expressions the props came
-        // from — single source of truth with `signal_deps`).
-        let mut prop_exprs: Vec<(flux_syntax::PropIdx, &flux_parser::Expr)> = Vec::new();
-        let mut next_positional: u16 = 0;
+        // prop entries, retaining the original prop expressions for the
+        // ADR-0027 T14 prop thunk.
         let mut handlers: Vec<flux_syntax::HandlerId> = Vec::new();
-
-        for arg in args {
-            let (idx, value) = match arg {
-                flux_parser::Arg::Positional(e) => {
-                    let idx = flux_syntax::PropIdx::from(next_positional);
-                    next_positional = next_positional.saturating_add(1);
-                    (idx, self.lower_value(e, owner, &mut handlers)?)
-                }
-                flux_parser::Arg::Named {
-                    name: arg_name,
-                    value,
-                } => {
-                    let idx = self.intern_prop_index(&arg_name.name)?;
-                    (idx, self.lower_value(value, owner, &mut handlers)?)
-                }
-                #[allow(unreachable_patterns)]
-                _ => {
-                    return Err(LoweringError::new(
-                        "unsupported argument form".to_owned(),
-                        expr.span,
-                    ));
-                }
-            };
-            prop_exprs.push((idx, arg.value()));
-            fields.push((idx, value));
-        }
-
-        if let Some(block) = trailing {
-            for item in &block.items {
-                if let flux_parser::BlockItem::Prop { name, value } = item {
-                    let idx = self.intern_prop_index(&name.name)?;
-                    let v = self.lower_value(value, owner, &mut handlers)?;
-                    prop_exprs.push((idx, value));
-                    fields.push((idx, v));
-                }
-            }
-        }
+        let (fields, prop_exprs) =
+            self.collect_call_props(expr, args, trailing, owner, &mut handlers)?;
 
         let props = Props::from_fields(fields);
         let children = match &inline_children {
@@ -860,6 +822,67 @@ impl<'a> Lowerer<'a> {
         self.builder.pack(node);
         self.emit_signal_metadata(id, &prop_exprs, &[])?;
         Ok(Child::Node(id))
+    }
+
+    /// Collects a call's props from positional + named args, plus any trailing
+    /// block prop entries. Positional args take the next sequential PropIdx;
+    /// named args map to a stable PropIdx derived from their name so the
+    /// prop layout is stable across edits.
+    ///
+    /// Returns the lowered prop fields and the original prop value expressions
+    /// (retained for the ADR-0027 T14 prop thunk — the compiled thunk reads the
+    /// same expressions the props came from, a single source of truth with
+    /// `signal_deps`). Handler ids accumulated while lowering values are
+    /// appended to `handlers`.
+    fn collect_call_props<'arg>(
+        &mut self,
+        expr: &flux_parser::Expr,
+        args: &'arg [flux_parser::Arg],
+        trailing: Option<&'arg flux_parser::Block>,
+        owner: ComponentId,
+        handlers: &mut Vec<flux_syntax::HandlerId>,
+    ) -> Result<CallProps<'arg>, LoweringError> {
+        let mut fields: Vec<(flux_syntax::PropIdx, Value)> = Vec::new();
+        let mut prop_exprs: Vec<(flux_syntax::PropIdx, &flux_parser::Expr)> = Vec::new();
+        let mut next_positional: u16 = 0;
+
+        for arg in args {
+            let (idx, value) = match arg {
+                flux_parser::Arg::Positional(e) => {
+                    let idx = flux_syntax::PropIdx::from(next_positional);
+                    next_positional = next_positional.saturating_add(1);
+                    (idx, self.lower_value(e, owner, handlers)?)
+                }
+                flux_parser::Arg::Named {
+                    name: arg_name,
+                    value,
+                } => {
+                    let idx = self.intern_prop_index(&arg_name.name)?;
+                    (idx, self.lower_value(value, owner, handlers)?)
+                }
+                _ => {
+                    return Err(LoweringError::new(
+                        "unsupported argument form".to_owned(),
+                        expr.span,
+                    ));
+                }
+            };
+            prop_exprs.push((idx, arg.value()));
+            fields.push((idx, value));
+        }
+
+        if let Some(block) = trailing {
+            for item in &block.items {
+                if let flux_parser::BlockItem::Prop { name, value } = item {
+                    let idx = self.intern_prop_index(&name.name)?;
+                    let v = self.lower_value(value, owner, handlers)?;
+                    prop_exprs.push((idx, value));
+                    fields.push((idx, v));
+                }
+            }
+        }
+
+        Ok((fields, prop_exprs))
     }
 
     /// Attempts to inline a component call: lowers the component body with its
@@ -1044,7 +1067,6 @@ impl<'a> Lowerer<'a> {
                                     next_positional = next_positional.saturating_add(1);
                                     (idx, self.lower_value(e, owner, handlers)?)
                                 }
-                                #[allow(unreachable_patterns)]
                                 _ => continue,
                             };
                             lowered.push((idx, value));
@@ -1081,7 +1103,6 @@ impl<'a> Lowerer<'a> {
                 // for the MLP; the runtime re-evaluates them. We keep the text
                 // shape faithful by leaving the expression untouched.
                 flux_parser::StrPart::Interp(_) => text.push_str("{…}"),
-                #[allow(unreachable_patterns)]
                 _ => text.push_str("{…}"),
             }
         }
