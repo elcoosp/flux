@@ -26,7 +26,6 @@ struct NetworkDelegate {
     snapshot: std::cell::RefCell<Vec<NetworkRecord>>,
 }
 
-#[allow(refining_impl_trait, elided_lifetimes_in_paths)]
 impl TableDelegate for NetworkDelegate {
     fn columns_count(&self, _cx: &App) -> usize {
         4
@@ -52,8 +51,8 @@ impl TableDelegate for NetworkDelegate {
         row_ix: usize,
         col_ix: usize,
         _window: &mut Window,
-        cx: &mut Context<TableState<Self>>,
-    ) -> impl IntoElement + '_ {
+        cx: &mut Context<'_, TableState<Self>>,
+    ) -> impl IntoElement {
         // Extract an owned clone of the record once per cell (the previous
         // amplification was the full-buffer clone *per cell*). We then drop
         // the RefCell borrow before the return expression so the `impl
