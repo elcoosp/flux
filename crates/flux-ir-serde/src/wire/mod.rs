@@ -7,7 +7,7 @@
 //! - [`core`] — [`WireError`], [`MAX_FRAME_BYTES`], [`validate_bytecode`], and
 //!   the allocation-free [`Writer`]/[`Reader`] primitives.
 //! - [`value`] / [`child`] / [`props`] / [`span`] / [`node`] / [`prop_diff`] /
-//!   [`closure_ref`] / [`handler_section`] / [`string_entry`] / [`delta`] /
+//!   [`closure_ref`] / [`handler_section`] / [`string_entry`] /
 //!   [`patch`] / [`signal_meta`] — one per wire type.
 //!
 //! All integers are little-endian and every layout mirrors the appendix
@@ -23,7 +23,7 @@ pub mod child;
 pub mod closure_ref;
 pub mod core;
 pub mod cursor;
-pub mod delta;
+
 pub mod handler_section;
 pub mod node;
 pub mod patch;
