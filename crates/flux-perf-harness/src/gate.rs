@@ -13,7 +13,7 @@ use crate::metric::{LatencyMs, MetricKind, MetricRecord};
 #[derive(Clone, Copy, Debug)]
 pub struct Budgets {
     /// Per-kind p95 ceiling in milliseconds.
-    ceilings: [(MetricKind, f64); 8],
+    ceilings: [(MetricKind, f64); 9],
 }
 
 impl Budgets {
@@ -36,6 +36,17 @@ impl Budgets {
                 // toward the §3.10 "Save → pixels < 100 ms" target as the
                 // watcher/debounce contribution is measured and reduced.
                 (MetricKind::SaveToPhoton, 250.0),
+                // FLUX-056 large-list scroll frame (1k/10k rows, server-side
+                // dev-loop core: VM dispatch → dispatch report → minimal-patch
+                // diff → Delta serialize). First measured baselines (60 frames,
+                // `FLUX_SIM_DEVICE`-free in-process run): p95 ≈ 60 ms in the
+                // debug profile CI tests run in, ≈ 5.7 ms release — already
+                // inside the §3.10 "handler dispatch → state change < 8 ms"
+                // row when compiled release. The ceiling is the debug-CI
+                // baseline with headroom so the default `cargo test` run is a
+                // working regression gate; the release run in perf-harness.yml
+                // records the true numbers for tightening.
+                (MetricKind::LargeListScroll, 100.0),
             ],
         }
     }
@@ -58,7 +69,8 @@ impl Budgets {
             | MetricKind::VmDispatch
             | MetricKind::DevColdStart
             | MetricKind::ReleaseColdStart
-            | MetricKind::SaveToPhoton => {}
+            | MetricKind::SaveToPhoton
+            | MetricKind::LargeListScroll => {}
         }
         self.ceilings
             .iter()
