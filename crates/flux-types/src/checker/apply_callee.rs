@@ -113,7 +113,6 @@ impl Checker {
                                     positional_idx += 1;
                                     t
                                 }
-                                #[allow(unreachable_patterns)]
                                 _ => None,
                             };
                             if let Some(decl_ty) = decl_ty {
@@ -145,7 +144,6 @@ impl Checker {
                                         span,
                                     ));
                                 }
-                                #[allow(unreachable_patterns)]
                                 _ => {
                                     return Err(TypeError::new(
                                         "record construction requires named fields".to_owned(),
