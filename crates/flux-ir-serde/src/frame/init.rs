@@ -54,7 +54,6 @@ pub struct InitFrame {
 impl Frame {
     /// Builds an `Init` (full-tree) frame (Appendix D §D.12.2).
     #[must_use]
-    #[allow(clippy::too_many_arguments)] // mirrors the 8 wire sections of D.12.2 in field order
     pub fn init(
         root: &NodeRef,
         extra_nodes: &[NodeRef],
