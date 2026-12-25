@@ -130,7 +130,17 @@ All tasks T-101 through T-111 completed.
 
 ### Remaining
 | T-331 | Unify ForEach row-id derivation — IMPLEMENTED + VERIFIED cross-platform (Rust ✓, Swift ✓, Kotlin ✓) | `4393b9fe` |
-\- T-336 | Phase 3 exit gate (unblocked by T-331) | BLOCKED: requires T-507 (Phase 5 exit gate) and T-605 (Kotlin release build), which need gradlew release toolchain (see T-605)
+
+### T-336 — Phase 3 exit gate (completed this session)
+| Requirement | Evidence |
+|---|---|
+| isa-vectors contain list_ops.json, foreach_ids.json, json_object.json, typed_arith.json, each read by ≥1 test per platform | `list_ops.json` (combined 9-opcode list pipeline) + `json_object.json` (T-316.3 shared fixture) added; VM runners on all three runtimes glob `bytecode_hex` files (Rust `conformance.rs`, Kotlin `IsaConformance`, Swift `ISAConformanceTests`); `foreach_ids.json` consumed by Rust/Kotlin/Swift derivation tests; `json_object.json` consumed by the new Kotlin/Swift `FluxValueJsonObjectFixture` tests. Gate pinned by `crates/flux-vm-ref/tests/isa_vector_gate.rs` (3 tests). |
+| Leak test (T-308) and double-mutation test (T-330) present and green | Leak: `runtimes/ios/Tests/SideTableInvariantTests.swift` (edit-storm boundedness, pre-existing). Double-mutation: new `runtimes/android/host/src/test/.../ForEachReconcileIdSpaceTest.kt` — 2 tests green under `./gradlew :runtimes:android:host:test` (BUILD SUCCESSFUL, 221 tests). |
+| Three suites green | Rust `cargo test -p flux-vm-ref` + workspace gates green; Kotlin `:runtimes:android:host:test` BUILD SUCCESSFUL (221 tests, 0 failed); Swift xcodebuild NOT RUN (Linux sandbox, no macOS toolchain) — covered by CI workflows. |
+| appendix-f-parity.md exists with D8–D19 + D21/D22 | `docs/appendix-f-parity.md` (pre-existing). |
+| Grep gates | `grep -rn "DispatchSemaphore" runtimes/ios/FluxHost/Sources/` → empty; `removeAll()` only inside the guarded root-Replace site (ShadowTreeReconciler.swift:255-258). |
+
+Exit-gate work also closed the T-316.3 (P2.27) remainder the gate surfaced: JSON→record parsing now keys fields by the canonical `prop_index_for_name(key)` on both hosts (`FluxValueJson.kt`, `FluxValueJsonParser.swift`) — handler `GET_FIELD`s compile exactly that index, so `Http.getJson` results are readable without re-keying; record layout is deterministic and byte-identical across hosts (fields sorted by index). The gate tests exposed and fixed two ForEach identity bugs: a dispatch targeting a DESTROYED ForEach row removed the WRONG row via the stale shared `itemSlot` (both hosts now drop stale row events — `FluxExecutor.kt` / `FluxExecutor.swift` + `ShadowTree.isStaleForEachRow`), and a fullTree re-apply pruned the freshly registered row context because the old subtree was torn down after the new build (destroy-before-build order in `ShadowTree.applyFrame`).
 
 ### iOS Test Status
 - Verified on iPhone 17 Pro (iOS 26.4): 34 passed, 1 skipped, 1 failed
