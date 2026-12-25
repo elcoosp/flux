@@ -124,12 +124,15 @@ final class RenderPerfHarnessTests: XCTestCase {
         let p95 = latencies[min(latencies.count - 1, Int(Double(latencies.count) * 0.95))]
         XCTAssertLessThan(p95, 3.0, "iOS node-mutation p95 \(p95)ms must stay under §3.10 3ms ceiling")
 
-        // Emit a MetricRecord-shaped JSON for the Rust `ci_ondevice` gate.
-        let samples = latencies.map { String(format: "{\"latency_ms\":%.4f,\"size\":1}", $0) }.joined(separator: ",")
+        // Emit a MetricRecord-shaped JSON for the Rust `ci_ondevice` gate. The
+        // schema is kebab-case (`Scenario`/`MetricKind` serde rename) with a
+        // `latency` sample key — byte-identical to the Android host emitter and
+        // pinned by `crates/flux-perf-harness/tests/on_device_record_contract.rs`.
+        let samples = latencies.map { String(format: "{\"latency\":%.4f,\"size\":1}", $0) }.joined(separator: ",")
         let json = """
-        {"scenario":"IosImperativeDev","kind":"NodeMutation","tree_size":\(leafCount + 1),"samples":[\(samples)]}
+        {"scenario":"ios-imperative-dev","kind":"node-mutation","tree_size":\(leafCount + 1),"samples":[\(samples)]}
         """
-        print("RENDER_PERF \\(json)")
+        print("RENDER_PERF \(json)")
         #endif
     }
 }
