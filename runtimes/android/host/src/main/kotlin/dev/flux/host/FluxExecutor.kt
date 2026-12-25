@@ -340,6 +340,11 @@ public class FluxExecutor(
      */
     @MainThread
     override fun dispatch(event: HandlerEvent) {
+        // T-330: an event can outlive its ForEach row (an earlier mutation in
+        // the same interaction burst removed it). Dispatching it would run the
+        // closure against a stale shared `itemSlot` and mutate the WRONG row —
+        // drop it instead: the destroyed view cannot emit events anymore.
+        if (shadowTree.isStaleForEachRow(event.nodeId)) return
         // Re-seed the ForEach row's `itemSlot` with the correct per-row element
         // before the VM reads it (FLUX-092). Mirrors iOS `reconciler.itemContext`
         // + `graph.write(ctx.slot, ctx.element)` done inside the Task dispatch.
