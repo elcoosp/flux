@@ -9,7 +9,7 @@
 use flux_ir::ClosureIR;
 use flux_ir_serde::{deserialize_patches, serialize_patches};
 use flux_syntax::{
-    ClosureRef, ComponentId, FileId, HandlerId, NodeKind, NodeRef, SourceExcerpt, Span, StringId,
+    ClosureRef, ComponentId, FileId, HandlerId, NodeKind, NodeRef, SourceExcerpt, Span,
     StringTable, TypeId,
 };
 
@@ -141,11 +141,4 @@ fn all_empty_bytecode_handler_stream_is_rejected_at_encode() {
         result.is_err(),
         "an all-empty-bytecode handler stream must be rejected at encode time"
     );
-}
-
-// Keep the interned-string id type referenced (the string table round-trips
-// through these frames with dense first-insertion ids).
-#[allow(dead_code)]
-fn _table() -> StringId {
-    StringId::from(0u32)
 }
