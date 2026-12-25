@@ -52,5 +52,7 @@ wr.sh
 # Build-time backups
 *.bak
 *.orig
-.github/pr-body.md
+
+# Delivery metadata (ship tool)
 ship.toml
+.github/pr-body.md
