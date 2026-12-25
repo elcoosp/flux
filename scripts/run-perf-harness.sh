@@ -48,6 +48,28 @@ fi
 RECORDS_FILE="$OUTDIR/host-records.txt"
 : > "$RECORDS_FILE"
 
+# ---- FLUX-056 large-list scroll gate (debug profile, hard gate) ----
+echo "== 1b/3 FLUX-056 large-list scroll budget gate (tests/large_list_scroll_gate.rs) =="
+cargo test -p flux-perf-harness --test large_list_scroll_gate
+
+# ---- FLUX-056 large-list scroll bench (release telemetry) ----
+# Runs the real dev-loop seam (vm-ref dispatch → DispatchReport → minimal-patch
+# Delta) at the 1k/10k scale points and appends the measured records to
+# RECORDS_FILE so the ci_ondevice gate below enforces §3.10 on the release
+# numbers too (FLUX-056 Testing Decisions: "the bench runs in perf-harness.yml
+# and fails CI if the scroll budget regresses").
+echo "== 1c/3 FLUX-056 large-list scroll bench (release profile) =="
+SCROLL_LOG="$OUTDIR/scroll-bench.log"
+if cargo bench -q -p flux-perf-harness --bench large_list_scroll > "$SCROLL_LOG" 2>&1; then
+  grep '^metric_record_json:' "$SCROLL_LOG" | sed 's/^metric_record_json://' >> "$RECORDS_FILE"
+  grep 'scroll-frame/' "$SCROLL_LOG" | head -4
+  echo "  scroll records collected (1k + 10k, release)"
+else
+  echo "  SCROLL BENCH FAILED:"
+  tail -30 "$SCROLL_LOG"
+  exit 1
+fi
+
 # ---- Android host (pure JVM, no emulator) ----
 echo "== 2a/3 Android host render-perf (JVM, no emulator) =="
 if [[ -x "./gradlew" ]]; then
@@ -96,7 +118,7 @@ if [[ -n "${SIM_ID:-}" ]] && command -v xcodebuild >/dev/null 2>&1; then
 fi
 
 if [[ ! -s "$RECORDS_FILE" ]]; then
-  echo "  No on-device records collected in this environment; Rust-core gate already passed above."
+  echo "  No records collected at all (unexpected: the FLUX-056 scroll bench runs unconditionally)."
   echo "  (On a machine with the Android toolchain and/or a booted iOS simulator the host"
   echo "   records are collected and gated here — see FLUX-066.)"
   if [[ "$ANDROID_EXPECTED" == "true" ]]; then
