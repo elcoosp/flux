@@ -17,6 +17,15 @@ thiserror.workspace = true
 serde_json.workspace = true
 flux-vm-ref.workspace = true
 flux-syntax.workspace = true
+# FLUX-056 large-list scroll benchmark: the gate test + bench drive the real
+# dev-loop seam (Pipeline compile → vm-ref dispatch → DispatchReport →
+# minimal-patch Delta). Dev-only, so the devserver → perf-harness regular
+# dependency direction is preserved.
+flux-devserver.workspace = true
+
+[[bench]]
+name = "large_list_scroll"
+harness = false
 
 [lints.rust]
 # Match the workspace's strict lint posture (AGENTS.md §2.1).
