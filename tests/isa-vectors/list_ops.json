@@ -1,0 +1,24 @@
+{
+  "name": "list_ops",
+  "description": "Combined list-op pipeline (T-336): ALLOC_LIST + LIST_PUSH + LIST_INSERT + LIST_REMOVE + LIST_REMOVE_ITEM + LIST_GET + LIST_LEN + LIST_CONCAT + LIST_CLEAR in one program. [10,20] -> insert 30 at 1 -> [10,30,20] -> push 40 -> [10,30,20,40] -> remove idx 0 -> [30,20,40] -> remove_item 20 -> [30,40].",
+  "bytecode_hex": "80000800b0010a00000000000000810001b0021400000000000000810002b0031e0000000000000085000103b0042800000000000000810004860000b00514000000000000008800058206000183070084080000870000",
+  "expected_error": null,
+  "expected_gas_used": 16,
+  "expected_registers": {
+    "r0": { "type": "List", "value": [] },
+    "r6": { "type": "Int", "value": 40 },
+    "r7": { "type": "Int", "value": 2 },
+    "r8": {
+      "type": "List",
+      "value": [
+        { "type": "Int", "value": 30 },
+        { "type": "Int", "value": 40 },
+        { "type": "Int", "value": 30 },
+        { "type": "Int", "value": 40 }
+      ]
+    }
+  },
+  "expected_signals": [],
+  "initial_signals": [],
+  "payload": null
+}
