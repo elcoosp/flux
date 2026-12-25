@@ -47,10 +47,7 @@ impl ExpectedError {
 
 #[derive(Debug, Deserialize)]
 struct Vector {
-    #[allow(dead_code)]
     name: String,
-    #[allow(dead_code)]
-    description: String,
     bytecode_hex: String,
     initial_signals: Vec<SignalSeed>,
     #[serde(default)]
