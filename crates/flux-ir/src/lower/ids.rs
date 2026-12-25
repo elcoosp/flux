@@ -50,7 +50,6 @@ pub(crate) fn decl_node_id(decl: &Decl) -> NodeId {
         Decl::Trait(_) => 6,
         Decl::Capability(_) => 7,
         Decl::Const(_) => 8,
-        #[allow(unreachable_patterns)]
         _ => 9,
     };
     compute_node_id(0, DeclTag(tag), decl.span(), None)
