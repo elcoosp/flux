@@ -1,4 +1,3 @@
-#![allow(clippy::module_inception)] // submodule named for its single responsibility (NodeTag lives in 'node_tag').
 /// High bit set on a declaration tag so its [`NodeTag::into_u8`] byte can
 /// never overlap an [`ExprTag`] byte.
 ///
