@@ -52,3 +52,5 @@ wr.sh
 # Build-time backups
 *.bak
 *.orig
+.github/pr-body.md
+ship.toml
