@@ -4,13 +4,17 @@ name: perf-harness
 #
 # Exercises the flux-perf-harness crate end to end: builds it, runs the
 # demonstration runner (which constructs a fixed warm record and evaluates the
-# §3.10 budget gate), runs the crate's own unit tests (the hard gate), then runs
+# §3.10 budget gate), runs the FLUX-056 large-list scroll budget gate (debug
+# profile) plus its release-profile bench telemetry (real dev-loop seam:
+# vm-ref dispatch → DispatchReport → minimal-patch Delta at the 1k/10k row
+# scale points), runs the crate's own unit tests (the hard gate), then runs
 # the on-device host measurements:
 #   - Android `:host` on the plain JVM (no emulator) — emits a MetricRecord JSON.
 #   - iOS `FluxApp` on a booted simulator (macOS runner) — emits a MetricRecord
 #     JSON.
-# Every collected record is loaded by `examples/ci_ondevice.rs` and gated against
-# the §3.10 budgets; the job fails if any real measurement exceeds its ceiling.
+# Every collected record (host + scroll bench) is loaded by
+# `examples/ci_ondevice.rs` and gated against the §3.10 budgets; the job fails
+# if any real measurement exceeds its ceiling.
 
 on:
   workflow_call:
