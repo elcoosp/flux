@@ -34,7 +34,6 @@ struct LogsDelegate {
     snapshot: std::cell::RefCell<Vec<crate::time_travel::LogEntry>>,
 }
 
-#[allow(refining_impl_trait, elided_lifetimes_in_paths)]
 impl TableDelegate for LogsDelegate {
     fn columns_count(&self, _cx: &App) -> usize {
         3
@@ -61,13 +60,13 @@ impl TableDelegate for LogsDelegate {
         row_ix: usize,
         col_ix: usize,
         _window: &mut Window,
-        cx: &mut Context<TableState<Self>>,
-    ) -> impl IntoElement + '_ {
+        cx: &mut Context<'_, TableState<Self>>,
+    ) -> impl IntoElement {
         // Extract the values we need as owned data, then drop the borrow
-        // before returning the element. The `impl IntoElement + '_` return
-        // type ties the element to `&mut self`, not to the borrow guard, so
-        // we must release the RefCell borrow before the return expression
-        // is evaluated.
+        // before returning the element. The RPIT (which captures `&mut self`
+        // implicitly under edition 2024) ties the element to `&mut self`, not
+        // to the borrow guard, so we must release the RefCell borrow before
+        // the return expression is evaluated.
         let (level, tag, target, message) = match self.snapshot.borrow().get(row_ix) {
             Some(e) => (
                 e.level,
