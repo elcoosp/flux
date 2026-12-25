@@ -451,22 +451,6 @@ impl ListMethod {
     }
 }
 
-/// Derives a stable `method_id` tag for a non-call `base.field` access
-/// (the `GET_FIELD` opcode path).
-///
-/// `method_id = blake3("cap.method")[..2]` as little-endian `u16`. This is a
-/// field-tag derivation, distinct from the `CALL_CAP` method id resolved by
-/// [`cap_method_id_for`]: the host reads a `GET_FIELD` field tag the same way,
-/// so the two sides agree on the tag. It must not consult `CAPABILITY_IDL`,
-/// because a struct/record field access is not a capability method call.
-#[must_use]
-#[allow(dead_code)] // retained for capability-lowering tests / future CALL_CAP work
-pub(crate) fn method_id_for(cap: &str, method: &str) -> u16 {
-    let key = format!("{cap}.{method}");
-    let hash = blake3::hash(key.as_bytes());
-    u16::from_le_bytes(hash.as_bytes()[..2].try_into().unwrap())
-}
-
 /// The test a match arm's pattern applies to a scrutinee. Returned by
 /// `match_test_for_pattern` and consumed by `emit_match_arm_test` /
 /// `compile_match` (audit C4: literal arms compare values, not just type tags).
@@ -659,15 +643,6 @@ impl<'a> Emitter<'a> {
         self.code.push(raw::LIST_PUSH);
         self.code.push(list);
         self.code.push(val);
-    }
-
-    /// Emits `LIST_GET dst(u8), list(u8), idx(u8)` — indexes `list` at `idx`.
-    #[allow(dead_code)]
-    fn emit_list_get(&mut self, dst: u8, list: u8, idx: u8) {
-        self.code.push(raw::LIST_GET);
-        self.code.push(dst);
-        self.code.push(list);
-        self.code.push(idx);
     }
 
     /// Emits `LIST_LEN dst(u8), list(u8)` — length of `list`.
@@ -1025,26 +1000,6 @@ impl<'a> Emitter<'a> {
             ExprKind::If { .. } => self.compile_expr_stmt(expr),
             _ => self.compile_block_or_expr(expr),
         }
-    }
-
-    /// Emits a single `cond`-evaluated `MATCH_TAG`-based `match` arm and returns
-    /// the relative i32 offset (from the *next* instruction) that the arm's
-    /// `MATCH_TAG` should jump to when its tag matches. The caller is responsible
-    /// for emitting the arm body and backpatching.
-    #[allow(dead_code)] // retained as a building block for future match-lowering work
-    fn emit_match_arm_tag(&mut self, scrutinee_reg: u8, tag: u32) -> (usize, usize, usize) {
-        let index = self.code.len();
-        // MATCH_TAG: op(u8) + reg(u8) + tag(u32 LE) + i32 target(4) = 10 bytes.
-        // The i32 target sits at absolute offset `index + 6` (after op + reg + tag).
-        let target_byte_offset = index + 6;
-        let len = 10;
-        self.code.push(raw::MATCH_TAG);
-        self.code.push(scrutinee_reg);
-        self.code.extend_from_slice(&tag.to_le_bytes());
-        // Reserve 4 bytes for the relative i32 target.
-        self.code.extend_from_slice(&[0u8; 4]);
-        debug_assert_eq!(self.code.len() - index, len);
-        (index, target_byte_offset, len)
     }
 
     /// Emits a literal value load (LOAD_INT_CONST, LOAD_BOOL_CONST, etc.) into a
