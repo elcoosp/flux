@@ -637,6 +637,11 @@ public final class FluxExecutor: FluxUIKit.FluxExecutor {
             lastReconcile = ReconcileReport()
             return
         }
+        // T-330: an event can outlive its ForEach row (an earlier mutation in
+        // the same interaction burst removed it). Dispatching it would run the
+        // handler against a stale shared `itemSlot` and mutate the WRONG row —
+        // drop it instead: the destroyed view cannot emit events anymore.
+        if reconciler.isStaleForEachRow(event.nodeId) { return }
         // For a handler inside an expanded ForEach row, capture the per-row
         // (slot, element) now (read-only) so the Task can re-seed the shared
         // `itemSlot` before the VM reads it. We must NOT write `graph` here
