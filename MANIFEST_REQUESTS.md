@@ -24,3 +24,10 @@ rows, which merge cleanly.
 > `*.workspace = true` form the workspace convention requires). This file is
 > left with no open rows; the next weekly steward run will simply report
 > "no pending requests".
+>
+> FLUX-056 (2026-12-25): the `flux-perf-harness` → `flux-devserver`
+> **dev-dependency** and the `[[bench]] large_list_scroll` section were wired
+> directly into `crates/flux-perf-harness/Cargo.toml` for the same reason — the
+> steward cannot express workspace-path dev-deps or bench targets, and a
+> dev-dep is the only acyclic direction for the scroll gate (the regular
+> direction `flux-devserver → flux-perf-harness` already exists).
