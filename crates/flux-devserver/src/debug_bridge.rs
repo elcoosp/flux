@@ -87,7 +87,6 @@ pub fn enrich(event: &TelemetryEvent, map: &SourceMap) -> EnrichedTelemetryEvent
         } => map.span_for_bytecode_offset(*bytecode_offset),
         TelemetryEvent::ViewMutation { node_id, .. } => map.span_for_node_id(*node_id),
         TelemetryEvent::SignalWrite { .. } | TelemetryEvent::HandlerInvocation { .. } => None,
-        #[allow(unreachable_patterns)]
         _ => None,
     };
     flux_ir_serde::enrich_with_span(event.clone(), span)
@@ -239,7 +238,6 @@ pub const DEFAULT_DEVTOOLS_PORT: u16 = 7333;
 /// `token` gates the WebSocket upgrade: when `Some`, the client must present a
 /// matching `?token=<value>` query parameter, otherwise the connection is
 /// rejected with HTTP 401 (audit P2.3).
-#[allow(clippy::result_large_err)]
 pub async fn serve_devtools(
     addr: std::net::SocketAddr,
     router: std::sync::Arc<parking_lot::Mutex<DevToolsRouter>>,
