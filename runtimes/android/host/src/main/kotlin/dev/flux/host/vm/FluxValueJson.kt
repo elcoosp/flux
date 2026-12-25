@@ -8,6 +8,7 @@ import dev.flux.host.vm.FluxValue.ListVal
 import dev.flux.host.vm.FluxValue.NullVal
 import dev.flux.host.vm.FluxValue.RecordVal
 import dev.flux.host.vm.FluxValue.StrVal
+import dev.flux.ui.PropsIndex
 import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONException
@@ -18,9 +19,13 @@ import org.json.JSONException
  * `:host` suite stays Android-free).
  *
  * Mapping (mirrors the iOS `JSONSerialization`-backed parser):
- * - JSON object  → [RecordVal] keyed by the field's string index (same shape a
- *   struct/record lowers to on the wire), so a `.flux` handler can read fields
- *   by `propIndex` after the response is bound.
+ * - JSON object  → [RecordVal] whose field indices are the canonical
+ *   `prop_index_for_name(key)` of each member KEY (Appendix C / AGENTS.md §3.2),
+ *   the same index a compiled `GET_FIELD` reads by — so a `.flux` handler reads
+ *   `resp.fieldName` off an `Http.getJson` response without a re-keying step.
+ *   Fields are sorted ascending by index so the record layout is deterministic
+ *   and byte-identical with the iOS parser (org.json preserves document order,
+ *   Foundation's `JSONSerialization` does not).
  * - JSON array   → [ListVal].
  * - string       → [StrVal] carrying the *interned* id (use the executor's
  *   `StringResolver.intern` so the id matches the live wire string table). A
@@ -67,13 +72,16 @@ public object FluxValueJson {
             is JSONObject -> {
                 val fields = mutableListOf<Field>()
                 val keys = any.keys()
-                var index: UShort = 0u
                 while (keys.hasNext()) {
                     val key = keys.next()
-                    // Audit P2.27: field VALUE comes from parsing the member value, not the key.
-                    fields.add(Field(index, parseValue(any.get(key), intern)))
-                    index = (index + 1u).toUShort()
+                    // Audit P2.27: the member KEY supplies the canonical record
+                    // index (`prop_index_for_name`, Appendix C) and the member
+                    // VALUE the field value. GET_FIELD compiles exactly this
+                    // index (flux-ir/src/lower/bytecode.rs), so a positional or
+                    // document-order index made `resp.a` reads miss the field.
+                    fields.add(Field(PropsIndex.propIndexForName(key), parseValue(any.get(key), intern)))
                 }
+                fields.sortBy { it.index }
                 RecordVal(fields)
             }
             is JSONArray -> {
