@@ -246,7 +246,7 @@ const MAX_SESSIONS: usize = 16;
 /// DevTools' shared state: the retained timeline, the legacy single-host
 /// mirror, per-host sessions, and the new checkpoints used to bound
 /// `state_at` replays.
-#[allow(missing_debug_implementations)]
+#[derive(Debug)]
 pub struct DevToolsState {
     /// Retained structured log stream for the log viewer (FLUX-060). Bounded; the
     /// oldest record is evicted once at capacity, mirroring the timeline buffer.
