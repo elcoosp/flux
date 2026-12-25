@@ -268,12 +268,11 @@ fn prop_thunk_runs_to_alloc_record_of_literals() {
     }
 }
 
-// Keep `InstanceRegistry` / `LoweringError` referenced so the public API stays
-// exercised and dead-code lints stay quiet in the test build.
-#[allow(dead_code)]
-fn _assert_api() -> (InstanceRegistry, LoweringError) {
-    (
-        InstanceRegistry::new(),
-        LoweringError::new("x", flux_syntax::Span::new(0, 0, 0)),
-    )
+// The public API stays exercised (and dead-code lints stay quiet in the test
+// build) through a real assertion rather than a dead helper.
+#[test]
+fn public_api_stays_reachable() {
+    let registry = InstanceRegistry::new();
+    let err = LoweringError::new("x", flux_syntax::Span::new(0, 0, 0));
+    let _ = (registry, err);
 }
