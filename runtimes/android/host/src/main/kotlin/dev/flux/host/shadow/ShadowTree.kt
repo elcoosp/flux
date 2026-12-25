@@ -27,6 +27,13 @@ import java.lang.ref.WeakReference
 import dev.flux.host.FluxExecutor as HostExecutor
 
 /**
+ * Bound on the destroyed-row history kept for stale-event detection
+ * ([ShadowTree.isStaleForEachRow]) — old entries are evicted in insertion
+ * order once the cap is reached, so long editing sessions stay bounded.
+ */
+private const val DESTROYED_ROW_HISTORY_CAP = 512
+
+/**
  * Stable map key for a closure content hash.
  *
  * A Flux `ClosureRef.hash` is an 8-byte BLAKE3 digest carried as a Kotlin
@@ -101,6 +108,18 @@ public class ShadowTree(
      * change without the wire node (T-331). Empty list → fall back to index.
      */
     private val forEachSpliceKeys = LinkedHashMap<UInt, List<ULong>>()
+
+    /**
+     * Bounded history of ForEach row ids destroyed since their last
+     * (re-)creation, mapped to the `itemSlot` they seeded. Drives
+     * [isStaleForEachRow]: an event targeting a destroyed row must be dropped,
+     * because the view cannot emit it anymore and running its closure would
+     * act on a stale shared `itemSlot` — removing the WRONG row (the C12 /
+     * FLUX-092 bug class). Entries for re-created ids are harmless: the
+     * predicate also requires the id to be absent from [forEachRowContext],
+     * and the cap bounds the map for long editing sessions.
+     */
+    private val destroyedRowSlots = LinkedHashMap<UInt, UInt>()
     internal var root: ShadowNode? = null
 
     /** Snapshot of the Init frame's wire index, stored so [reconcileForEach]
@@ -331,10 +350,15 @@ public class ShadowTree(
                     patches = 0u,
                 ),
             )
-            val built = build(frame.root, index, executor, depth = 0u)
-            // T9: tear down the prior subtree before dropping it, so stale views
-            // are released and no index entry survives (which would phantom-dirty).
+            // T9: tear down the prior subtree BEFORE building the replacement,
+            // so stale views are released and no index entry survives (which
+            // would phantom-dirty). T-330: the teardown must also precede the
+            // build — a fullTree re-apply reuses the same derived ForEach row
+            // ids, so destroying after the build would prune the row context
+            // the new tree just registered (live rows would tap into a stale
+            // `itemSlot`).
             root?.let { destroySubtree(it) }
+            val built = build(frame.root, index, executor, depth = 0u)
             root = built
             nodes.clear()
             parents.clear()
@@ -830,6 +854,14 @@ public class ShadowTree(
     /** Tears down [node] and its entire subtree (destroy views + clear state). */
     private fun destroySubtree(node: ShadowNode) {
         for (child in node.children) destroySubtree(child)
+        // T-330: remember destroyed rows (bounded) so a queued event targeting
+        // them can be recognised as stale and dropped (see [isStaleForEachRow]).
+        forEachRowContext[node.id]?.let { (slot, _) ->
+            destroyedRowSlots[node.id] = slot
+            while (destroyedRowSlots.size > DESTROYED_ROW_HISTORY_CAP) {
+                destroyedRowSlots.remove(destroyedRowSlots.keys.first())
+            }
+        }
         signalDeps.remove(node.id)
         nodes.remove(node.id)
         parents.remove(node.id)
@@ -1177,6 +1209,17 @@ public class ShadowTree(
         val (slot, element) = forEachRowContext[nodeId] ?: return
         (executorRef as? HostExecutor)?.materializationSignals?.write(slot, element)
     }
+
+    /**
+     * True when [nodeId] belonged to a ForEach row that has since been
+     * destroyed (T-330) and has not been re-created since. Events targeting
+     * such ids are stale: the view cannot emit them anymore, and running
+     * their closure would act on a stale shared `itemSlot` — mutating the
+     * WRONG row (the C12 / FLUX-092 bug class). The executor drops such
+     * events instead of dispatching them.
+     */
+    public fun isStaleForEachRow(nodeId: UInt): Boolean =
+        destroyedRowSlots.containsKey(nodeId) && nodeId !in forEachRowContext
 
     /** The int-valued props of [props] are treated as reads of those signal ids (R1, iOS parity). */
     private fun signalDepsFrom(props: List<Pair<UShort, dev.flux.host.wire.WireValue>>): MutableSet<UInt> {
