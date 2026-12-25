@@ -353,9 +353,23 @@ public struct AdapterRegistry {
 
     /// Creates a registry from `table`, binding every interned name that is a
     /// known primitive.
-    public init(table: MaterializationStringTable) {
+    ///
+    /// - Parameter declarativeTextTier: the ADR-0048 Phase-1 feature flag
+    ///   (FLUX-065). When `true`, `Text` nodes are built by the
+    ///   `DeclarativeTextAdapter` SwiftUI prototype instead of the imperative
+    ///   `TextAdapter`, so the FLUX-066 harness can measure both iOS tiers
+    ///   through the same reconciler seam. Defaults to `false` — the
+    ///   imperative UIKit tier keeps shipping until the ADR-0048 decision is
+    ///   recorded.
+    public init(table: MaterializationStringTable, declarativeTextTier: Bool = false) {
         self.byName = [
-            "Text": { AnyFluxAdapter(TextAdapter(executor: $0)) },
+            "Text": { executor in
+                if declarativeTextTier {
+                    AnyFluxAdapter(DeclarativeTextAdapter(executor: executor))
+                } else {
+                    AnyFluxAdapter(TextAdapter(executor: executor))
+                }
+            },
             "Button": { AnyFluxAdapter(ButtonAdapter(executor: $0)) },
             "Column": { AnyFluxAdapter(ColumnAdapter(executor: $0)) },
             "Row": { AnyFluxAdapter(RowAdapter(executor: $0)) },
