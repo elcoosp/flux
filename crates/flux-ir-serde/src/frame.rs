@@ -105,13 +105,10 @@ pub const STRING_ID_CANONICAL_CEILING: u32 = 0x8000_0000;
 /// Delta encoder here leaves `flags` at 0 by default, so most constants are not
 /// referenced in-tree — they are re-exported from the crate root (`lib.rs`) as
 /// the normative bit map, which is what keeps them outside `dead_code`'s reach;
-/// only `FLAG_ERROR` stays crate-internal.
+/// `FLAG_ERROR` is re-exported the same way.
 /// Full-tree dump flag (reserved).
 pub const FLAG_FULL_TREE: u8 = 1 << 0;
 /// Error frame flag.
-// Crate-internal only (not re-exported), hence the allow instead of a dead
-// pub re-export; kept as the normative D.1 bit map.
-#[allow(dead_code)]
 pub const FLAG_ERROR: u8 = 1 << 1;
 /// Heartbeat flag.
 pub const FLAG_HEARTBEAT: u8 = 1 << 2;
