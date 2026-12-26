@@ -112,16 +112,13 @@ pub struct GateVerdict {
 /// sizes) are not latency-gated and always pass.
 #[must_use]
 pub fn evaluate(record: &MetricRecord, budgets: &Budgets) -> GateVerdict {
-    let ceiling = match budgets.ceiling_for(record.kind) {
-        Some(c) => c,
-        None => {
-            return GateVerdict {
-                passed: true,
-                reason: String::new(),
-                observed_p95: record.p95().map_or(0.0, |l| l.as_f64()),
-                ceiling: f64::INFINITY,
-            };
-        }
+    let Some(ceiling) = budgets.ceiling_for(record.kind) else {
+        return GateVerdict {
+            passed: true,
+            reason: String::new(),
+            observed_p95: record.p95().map_or(0.0, LatencyMs::as_f64),
+            ceiling: f64::INFINITY,
+        };
     };
 
     // Audit fix: an empty sample set must produce a distinct verdict, not a
