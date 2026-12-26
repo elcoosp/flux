@@ -24,7 +24,8 @@ crates/flux-codegen-core/src/backend.rs
 crates/flux-codegen-core/src/emitter.rs
 crates/flux-codegen-core/src/native_gen.rs
 crates/flux-codegen-core/src/primitives.rs
-crates/flux-codegen-core/src/view_tree.rs
+# [FLUX-088 slice 4] crates/flux-codegen-core/src/view_tree.rs split into
+# view_tree/{node,build,render}.rs modules; gate re-armed.
 crates/flux-codegen-kotlin/src/backend_impl.rs
 crates/flux-codegen-swift/src/backend_impl.rs
 crates/flux-devserver/src/debug_bridge.rs
@@ -48,7 +49,9 @@ crates/flux-parity/src/persistence.rs
 crates/flux-parity/src/reduce.rs
 crates/flux-parity/src/trace.rs
 crates/flux-parity/src/trace/json.rs
-crates/flux-parser/src/fmt/expr.rs
+# [FLUX-088 slice 3] crates/flux-parser/src/fmt/expr.rs split into
+# fmt/expr/{operator,literal,access,pattern,block,call,control}.rs modules;
+# gate re-armed.
 crates/flux-parser/src/lexer.rs
 crates/flux-perf-harness/src/metric.rs
 
