@@ -1,4 +1,4 @@
-use super::fnv::*;
+use super::fnv::{Key, NodeId, fnv1a32};
 use super::node_tag::NodeTag;
 use super::span::Span;
 
@@ -55,7 +55,7 @@ pub fn compute_node_id(parent: NodeId, tag: impl NodeTag, span: Span, key: Optio
     match key {
         Some(k) => buf[17..25].copy_from_slice(&k.to_le_bytes()),
         None => buf[17..25].copy_from_slice(&[0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]),
-    };
+    }
     fnv1a32(&buf)
 }
 
@@ -143,7 +143,7 @@ pub fn content_addressed_id(
     match key {
         Some(k) => buf[25..33].copy_from_slice(&k.to_le_bytes()),
         None => buf[25..33].copy_from_slice(&[0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]),
-    };
+    }
     fnv1a32(&buf)
 }
 
