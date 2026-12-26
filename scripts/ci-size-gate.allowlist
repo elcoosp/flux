@@ -39,9 +39,9 @@ crates/flux-devtools-ui/src/views/component_tree.rs
 crates/flux-devtools-ui/src/wire_client.rs
 crates/flux-differ/benches/diff.rs
 # [FLUX-088 slice 1] crates/flux-ir-serde/src/frame.rs split into frame/ modules; gate re-armed.
+# [FLUX-088 slice 2] crates/flux-ir/src/lower/bytecode.rs split into bytecode/ modules; gate re-armed.
 crates/flux-ir-serde/src/telemetry.rs
 
-crates/flux-ir/src/lower/bytecode.rs
 crates/flux-ir/src/lower/mod.rs
 crates/flux-lsp/src/lib.rs
 crates/flux-parity/src/persistence.rs
