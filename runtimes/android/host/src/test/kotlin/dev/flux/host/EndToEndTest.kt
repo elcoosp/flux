@@ -2,6 +2,7 @@ package dev.flux.host
 
 import dev.flux.host.ReactiveDispatcher
 import dev.flux.host.shadow.ShadowTree
+import dev.flux.host.shadow.applyFrame
 import dev.flux.host.signal.SignalGraph
 import dev.flux.host.transport.MockTransport
 import dev.flux.host.vm.FluxValue
