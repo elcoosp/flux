@@ -3,6 +3,7 @@ package dev.flux.host
 import java.util.Locale
 import dev.flux.host.ReactiveDispatcher
 import dev.flux.host.shadow.ShadowTree
+import dev.flux.host.shadow.TraceEvent
 import dev.flux.host.shadow.reconcileDirty
 import dev.flux.host.signal.SignalGraph
 import dev.flux.host.transport.MockTransport
@@ -137,5 +138,84 @@ class RenderPerfHarnessTest {
             // JVM host reconciler; the same path the Compose renderer observes).
             assertTrue(p95 <= 3.0, "node-mutation p95 ${String.format(Locale.US, "%.3f", p95)}ms exceeded §3.10 3ms ceiling")
             assertTrue(p50 > 0.0, "node-mutation latency must be a real, positive measurement")
+        }
+
+    /**
+     * Roadmap §0.2 instrumentation: "dirty-subset reconciliation size vs
+     * full-tree size". Drives the real [ShadowTree.reconcileDirty] with the
+     * [ShadowTree.trace] sink attached and records, per frame, the size of the
+     * emitted [TraceEvent.Dirty] set — the ADR-0027 R1 dirty subset — against
+     * the full node count. Single-leaf writes must dirty exactly their leaf
+     * (`dependents[S]`, never the tree); writing every leaf signal must dirty
+     * every leaf. Both regimes are emitted as `MetricRecord` JSON records
+     * (`dirty-reconcile-size` / `full-reconcile-size`) so `ci_ondevice` gates
+     * them like every other host record, and ADR-0048's "tree size and
+     * dirty-set ratio" question is answered with recorded numbers.
+     */
+    @Test
+    fun `reconcileDirty dirty-set size tracks dependents not tree size`() =
+        runTest {
+            val leafCount = 50
+            val dispatcher = StandardTestDispatcher(testScheduler)
+            val scope = TestScope(dispatcher)
+            val tree = ShadowTree(AdapterRegistry.fromStringTable(stdlibEntries.map { (id, k) -> StringTableEntry(id, k) }))
+            val executor =
+                FluxExecutor(
+                    tree,
+                    SignalGraph(),
+                    MockTransport(),
+                    vmScope = scope,
+                    reactiveDispatcher = ReactiveDispatcher.test(dispatcher),
+                )
+            executor.onError = { throw AssertionError("executor error: $it") }
+            executor.receiveFrame(fixtureBytes(leafCount))
+            dispatcher.scheduler.runCurrent()
+
+            val rootId = tree.rootNode?.id ?: error("root not built")
+            val leafSignalBase = 1_000u
+            val fullTreeSize = tree.allNodes().size
+
+            // Warm up (and warm the JIT) before recording sizes.
+            for (i in 0 until leafCount) {
+                val sig = leafSignalBase + i.toUInt()
+                executor.materializationSignals.write(sig, FluxValue.IntVal(i.toLong()))
+                executor.materializationSignals.flush()
+                tree.reconcileDirty(rootId, setOf(sig))
+            }
+
+            val events = ArrayList<TraceEvent>()
+            tree.trace = { events.add(it) }
+
+            val singleLeafFrames = 60
+            repeat(singleLeafFrames) { i ->
+                val sig = leafSignalBase + (i % leafCount).toUInt()
+                executor.materializationSignals.write(sig, FluxValue.IntVal(i.toLong()))
+                executor.materializationSignals.flush()
+                tree.reconcileDirty(rootId, setOf(sig))
+            }
+            // One all-dirty frame: every leaf signal written at once must dirty
+            // every leaf — the ratio's upper bound, not the whole tree (the root
+            // column reads no signal).
+            for (i in 0 until leafCount) {
+                executor.materializationSignals.write(leafSignalBase + i.toUInt(), FluxValue.IntVal(0L))
+            }
+            executor.materializationSignals.flush()
+            tree.reconcileDirty(rootId, (0 until leafCount).map { leafSignalBase + it.toUInt() }.toSet())
+            tree.trace = null
+
+            val dirtySizes = events
+                .filterIsInstance<TraceEvent.Dirty>()
+                .map { it.ids.size }
+            assertTrue(dirtySizes.size == singleLeafFrames + 1, "one Dirty event per reconcileDirty call: got ${dirtySizes.size}")
+            assertTrue(dirtySizes.all { it <= fullTreeSize }, "dirty subset (${dirtySizes.max()}) can never exceed the full tree ($fullTreeSize)")
+            assertTrue(dirtySizes.last() == leafCount, "writing every leaf signal must dirty every leaf: got ${dirtySizes.last()}")
+            val singleLeaf = dirtySizes.dropLast(1)
+            assertTrue(singleLeaf.all { it == 1 }, "a single-leaf write dirties exactly its own leaf (dependents[S]): got ${singleLeaf.distinct()}")
+
+            val samples = dirtySizes.joinToString(",") { "{\"latency\":0.0,\"size\":$it}" }
+            val dirtyJson = "{\"scenario\":\"android-declarative-dev\",\"kind\":\"dirty-reconcile-size\",\"tree_size\":$fullTreeSize,\"samples\":[$samples]}"
+            println("RENDER_PERF android dirty-set size: full_tree=$fullTreeSize frames=${dirtySizes.size} median_dirty=${String.format(Locale.US, "%.1f", dirtySizes.sorted()[dirtySizes.size / 2].toDouble())} json=$dirtyJson")
+            val fullJson = "{\"scenario\":\"android-declarative-dev\",\"kind\":\"full-reconcile-size\",\"tree_size\":$fullTreeSize,\"samples\":[{\"latency\":0.0,\"size\":$fullTreeSize}]}"
+            println("RENDER_PERF android full-tree size: json=$fullJson")
         }
 }
