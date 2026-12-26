@@ -39,9 +39,22 @@ impl FixtureTree {
     }
 
     /// Builds a fixture tree from an explicit node count, deriving a sane depth.
+    ///
+    /// `ceil(log2(n))` is computed in integer space (bit length, minus one for
+    /// exact powers of two) — identical to the historical
+    /// `f64::log2().max(1.0).ceil()` for every representable fixture size,
+    /// without a lossy `f64` round-trip. `n <= 1` keeps the historical depth
+    /// of 1 (`log2(0)` reached the same value through `max(1.0)`).
     #[must_use]
     pub fn with_nodes(node_count: u64) -> Self {
-        let depth = ((node_count as f64).log2().max(1.0).ceil()) as u16;
+        let depth = if node_count <= 1 {
+            1
+        } else {
+            let bit_len = u64::BITS - node_count.leading_zeros();
+            let exact_power_of_two = node_count & (node_count - 1) == 0;
+            let ceil_log2 = bit_len - u32::from(exact_power_of_two);
+            u16::try_from(ceil_log2).unwrap_or(u16::MAX)
+        };
         Self { node_count, depth }
     }
 }
