@@ -274,3 +274,42 @@ Fixed this session:
 - `VM.kt` `ADD_F64`/`SUB_F64`/`MUL_F64`/`DIV_F64`: removed `overflow` flag, use `isPositive` flag (matches Rust T-604.14 fix)
 - `StepResult.kt` `STR_CONCAT`: synthetic id from StringTable (matches T-604.9)
 - `StringResolver.kt`: `resolve(id)` returns `strings[id.toInt()]` (matches Rust oracle)
+
+## 2026-12-26 session — T-507 exit gate closed; T-605 rehearsal step 2 machine-enforced
+
+### T-507 — Phase 5 exit gate (the last open bullet)
+- The three-decoder wire-fixture gate (FLUX-083) is now fail-closed:
+  `scripts/wire-fixtures-gate.sh --require-all` turns a skipped decoder leg
+  into a gate failure, and `release-gate.yml` runs it as the new
+  `wire-fixture-gate` job on a macOS runner with all three toolchains present
+  (Rust + Gradle/JDK 17 + Xcode/iOS simulator) — the T-507 criterion
+  "the three-decoder gate runs without skips" is now machine-enforced instead
+  of aspirational. The fail-closed decision is pinned by
+  `crates/flux-ir-serde/tests/wire_fixtures_gate.rs` (3 tests: require-all
+  fails closed, skip-tolerant default preserved, unknown flag rejected).
+- Local evidence (Linux sandbox): `bash scripts/wire-fixtures-gate.sh` →
+  Rust leg PASS (10 fixture tests), Kotlin leg PASS (real
+  `./gradlew :runtimes:android:host:test --tests FrameDeserializerTest` under
+  JDK 17 + platform 37), Swift leg SKIP (no Xcode on Linux) →
+  "PASS (all available decoders agree)". The Swift leg runs for real in the
+  release-gate CI job; it is not runnable in this sandbox.
+- Supporting rehearsal commands re-run this session:
+  `check-contract-freeze.sh` PASS; `check-stdlib-props.py` exit 0;
+  `parse-check.sh` PASS (`every_stdlib_file_parses` ok).
+
+### T-604 scoreboard backfill (verified in code, no change required)
+The sweep table below was fully landed in prior sessions but the log above was
+never updated (stale scoreboard). Verified this session by code inspection:
+T-604.2 (parser depth guards + `parse_flux` fuzz target),
+T-604.3 (fmt brace re-escape + equal-precedence paren retention),
+T-604.4 (exhaust tracks scrutinee ADT), T-604.5 (substitution fixpoint loop
+`0..=subst.len()`), T-604.7 (all LSP `.expect(` confined to `#[cfg(test)]`
+modules), T-604.11 (`floor_char_boundary`/`ceil_char_boundary` safe slicing),
+T-604.12 (validate_bytecode offset HashSet, tree dedup, reattach index join),
+T-604.13 (wrapping-add multiset hashing), T-604.18 (`record` in tmLanguage
+keyword list). T-604.6 remains documented intentional (platform-type deferral).
+
+### Release rehearsal (T-605) — step 2
+| # | Command | Result |
+|---|---|---|
+| 2 | `./gradlew :runtimes/android:app:assembleRelease` (local attempt) | BUILD FAILED — R8 `java.lang.OutOfMemoryError: Java heap space` (sandbox has 4 GiB RAM; R8 minification exceeds it). Not a code defect: release-gate.yml `android-release-apk` job now runs the same task on every push (assemble → zipalign → apksigner debug-keystore → `apksigner verify` → R8 mapping.txt assertion → artifact upload) |
