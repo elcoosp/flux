@@ -41,7 +41,9 @@ impl Span {
         let mut line: u16 = 1;
         let mut col: u16 = 1;
         for (i, ch) in source.char_indices() {
-            if i >= u64::from(byte) as usize {
+            // `byte` is u32 and `i` a usize index into the same buffer, so the
+            // widening compare needs no lossy cast on any supported target.
+            if i >= usize::try_from(byte).unwrap_or(usize::MAX) {
                 break;
             }
             if ch == '\n' {
