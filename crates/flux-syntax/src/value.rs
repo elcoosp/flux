@@ -125,13 +125,20 @@ impl Value {
                 hasher.update(&id.to_le_bytes());
             }
             Self::List(items) => {
-                hasher.update(&(items.len() as u32).to_le_bytes());
+                // Length prefix of the list hash, as the wire encodes it; a
+                // list beyond u32::MAX saturates instead of wrapping (that is
+                // terabytes of live `Value`s — unreachable in any arena).
+                hasher.update(&u32::try_from(items.len()).unwrap_or(u32::MAX).to_le_bytes());
                 for item in items {
                     item.hash_into(hasher);
                 }
             }
             Self::Record(fields) => {
-                hasher.update(&(fields.len() as u32).to_le_bytes());
+                hasher.update(
+                    &u32::try_from(fields.len())
+                        .unwrap_or(u32::MAX)
+                        .to_le_bytes(),
+                );
                 for (index, value) in fields {
                     hasher.update(&index.to_le_bytes());
                     value.hash_into(hasher);
