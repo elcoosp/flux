@@ -146,3 +146,97 @@ fn both_ios_tiers_are_gated_by_the_budget_the_gate_enforces() {
     let under_budget = MetricRecord::from_json(IOS_DECLARATIVE_RECORD).expect("parse");
     assert!(evaluate(&under_budget, &budgets).passed);
 }
+
+/// Path to the Android host test sources (same repo-relative resolution as
+/// [`ios_test_source`]).
+fn android_test_source(name: &str) -> String {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../runtimes/android/host/src/test/kotlin/dev/flux/host/"
+    );
+    std::fs::read_to_string(format!("{path}{name}")).unwrap_or_else(|e| {
+        panic!("Android host test source must be readable from the workspace: {name}: {e}")
+    })
+}
+
+/// The dirty-set record the Android size instrumentation emits (roadmap §0.2:
+/// "dirty-subset reconciliation size vs full-tree size"): one `size` sample per
+/// frame, the sample carried beside the (unused) `latency` key.
+const ANDROID_DIRTY_SIZE_RECORD: &str = r#"{"scenario":"android-declarative-dev","kind":"dirty-reconcile-size","tree_size":51,"samples":[{"latency":0.0,"size":1},{"latency":0.0,"size":2}]}"#;
+
+/// The full-tree counterpart record: one `size` sample, the whole tree.
+const ANDROID_FULL_SIZE_RECORD: &str = r#"{"scenario":"android-declarative-dev","kind":"full-reconcile-size","tree_size":51,"samples":[{"latency":0.0,"size":51}]}"#;
+
+#[test]
+fn android_size_emitters_match_the_shared_schema() {
+    // Roadmap §0.2 instruments "dirty-subset reconciliation size vs full-tree
+    // size" on a real host: the Android harness must emit both records through
+    // the same kebab-case schema so ci_ondevice gates them like every other
+    // host record.
+    let source = android_test_source("RenderPerfHarnessTest.kt");
+    // The Kotlin emitter is a normal string literal, so its quotes are
+    // backslash-escaped in the source text — the template matches those bytes.
+    for (kind, template) in [
+        (
+            "dirty-reconcile-size",
+            "\\\"scenario\\\":\\\"android-declarative-dev\\\",\\\"kind\\\":\\\"dirty-reconcile-size\\\"",
+        ),
+        (
+            "full-reconcile-size",
+            "\\\"scenario\\\":\\\"android-declarative-dev\\\",\\\"kind\\\":\\\"full-reconcile-size\\\"",
+        ),
+    ] {
+        assert!(
+            source.contains(template),
+            "RenderPerfHarnessTest.kt must emit a `{kind}` record with the \
+             canonical kebab-case tags so the size instrumentation parses in \
+             the ci_ondevice gate"
+        );
+    }
+    assert!(
+        source.contains("\\\"size\\\":"),
+        "RenderPerfHarnessTest.kt must serialize size samples with the `size` \
+         key (MetricSample.size), not a renamed field"
+    );
+}
+
+#[test]
+fn android_size_records_parse_through_the_shared_schema() {
+    let dirty = MetricRecord::from_json(ANDROID_DIRTY_SIZE_RECORD)
+        .expect("dirty-set record must parse through MetricRecord::from_json");
+    assert_eq!(dirty.scenario, Scenario::AndroidDeclarativeDev);
+    assert_eq!(dirty.kind, MetricKind::DirtyReconcileSize);
+    assert_eq!(dirty.samples[0].size, Some(1));
+
+    let full = MetricRecord::from_json(ANDROID_FULL_SIZE_RECORD)
+        .expect("full-tree record must parse through MetricRecord::from_json");
+    assert_eq!(full.kind, MetricKind::FullReconcileSize);
+    assert_eq!(full.samples[0].size, Some(51));
+}
+
+#[test]
+fn android_size_records_pass_the_size_gate_and_carry_the_ratio() {
+    // Size kinds are not latency-gated (Budgets::v1: "size, not latency") but
+    // they must still flow through the same gate so the records are verified,
+    // not asserted — and the dirty/full ratio must be computable from them.
+    let budgets = Budgets::v1();
+    let dirty = MetricRecord::from_json(ANDROID_DIRTY_SIZE_RECORD).expect("parse");
+    assert!(
+        evaluate(&dirty, &budgets).passed,
+        "size kinds are not latency-gated"
+    );
+
+    let full = MetricRecord::from_json(ANDROID_FULL_SIZE_RECORD).expect("parse");
+    let dirty_median = dirty
+        .size_p50()
+        .expect("dirty-set record carries size samples");
+    let full_size = full
+        .size_p50()
+        .expect("full-tree record carries size samples");
+    assert!(
+        dirty_median < full_size,
+        "the dirty subset ({dirty_median}) must be smaller than the full tree \
+         ({full_size}) for single-leaf writes — the R1 invariant the roadmap's \
+         dirty-vs-full instrumentation exists to verify"
+    );
+}
