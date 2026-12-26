@@ -109,27 +109,32 @@ fi
 # ---- Gate the real measurements ----
 echo "== 3/3 gating collected on-device records against §3.10 budgets ==="
 ANDROID_EXPECTED=false
-IOS_EXPECTED=false
 if [[ -x "./gradlew" ]]; then
   ANDROID_EXPECTED=true
 fi
-SIM_ID="$(xcrun simctl list devices booted 2>/dev/null | grep -oE '[0-9A-Fa-f-]{36}' | head -1 || true)"
-if [[ -n "${SIM_ID:-}" ]] && command -v xcodebuild >/dev/null 2>&1; then
-  IOS_EXPECTED=true
-fi
 
-if [[ ! -s "$RECORDS_FILE" ]]; then
-  echo "  No records collected at all (unexpected: the FLUX-056 scroll bench runs unconditionally)."
-  echo "  (On a machine with the Android toolchain and/or a booted iOS simulator the host"
-  echo "   records are collected and gated here — see FLUX-066.)"
-  if [[ "$ANDROID_EXPECTED" == "true" ]]; then
-    echo "PERF RECORD MISSING: android"
-    exit 1
-  fi
-  if [[ "$IOS_EXPECTED" == "true" ]]; then
-    echo "PERF RECORD MISSING: ios"
-    exit 1
-  fi
-  exit 0
+ANDROID_COUNT="$(grep -c 'android-declarative-dev' "$RECORDS_FILE" || true)"
+IOS_COUNT="$(grep -c 'ios-imperative-dev\|ios-declarative-dev' "$RECORDS_FILE" || true)"
+
+# Fail closed when a toolchain was expected to produce a record but none was
+# collected (a gradle present + record missing run is a broken collection, not
+# a SKIP). The iOS legs skip by design on a simulator (physical-device budget,
+# see RenderPerfHarnessTests), so a zero-iOS collection stays a SKIP note —
+# but a *partial* iOS collection (one leg, not the other) always fails via the
+# ADR-0048 decision gate below.
+if [[ "$ANDROID_EXPECTED" == "true" && "${ANDROID_COUNT:-0}" -eq 0 ]]; then
+  echo "PERF RECORD MISSING: android (gradlew present, no android-declarative-dev record collected)"
+  exit 1
 fi
-cargo run -q -p flux-perf-harness --example ci_ondevice "$RECORDS_FILE"
+if [[ "$IOS_COUNT" -ge 1 ]]; then
+  echo "-- ADR-0048 Phase-2 decision gate (FLUX-065: ios-imperative-dev vs ios-declarative-dev) --"
+  cargo run -q -p flux-perf-harness --example ci_ondevice -- --adr48-decision "$RECORDS_FILE"
+else
+  echo "  ADR-0048 decision not evaluable: no iOS records collected (the tier tests skip by"
+  echo "  design on a simulator — a physical-device run is required to emit the legs; see FLUX-065)"
+  if [[ ! -s "$RECORDS_FILE" ]]; then
+    echo "  No records collected at all (unexpected: the FLUX-056 scroll bench runs unconditionally)."
+    exit 1
+  fi
+  cargo run -q -p flux-perf-harness --example ci_ondevice "$RECORDS_FILE"
+fi
