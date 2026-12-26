@@ -1,7 +1,7 @@
 //! The shared metric schema emitted by the render-perf harness (PRD-J).
 //!
 //! Both host adapters (Android JVM host, iOS `FluxUIKit` reconciler) and both
-//! execution paths (dev VM, release codegen) feed this same schema, so DevTools
+//! execution paths (dev VM, release codegen) feed this same schema, so `DevTools`
 //! timeline/flamegraph (PRD-P) can later consume the same records. The schema is
 //! stable and parseable (JSON) — not stdout prose — per PRD-J Implementation
 //! Decisions.
@@ -129,7 +129,7 @@ impl MetricSample {
 /// Which rendering tier / host / execution path a record was captured against.
 ///
 /// This is the axis the ADR-0048 decision turns on: it lets the harness compare
-/// the imperative iOS `FluxUIKit` reconciler against a declarative SwiftUI
+/// the imperative iOS `FluxUIKit` reconciler against a declarative `SwiftUI`
 /// prototype, and the dev VM path against the release codegen path, within one
 /// comparable schema.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -137,7 +137,7 @@ impl MetricSample {
 pub enum Scenario {
     /// iOS, current imperative `FluxUIKit` reconciler, dev VM path.
     IosImperativeDev,
-    /// iOS, declarative SwiftUI prototype (feature-flagged), dev VM path.
+    /// iOS, declarative `SwiftUI` prototype (feature-flagged), dev VM path.
     IosDeclarativeDev,
     /// iOS, release codegen path.
     IosRelease,
@@ -244,13 +244,18 @@ impl MetricRecord {
     }
 
     /// The mean latency. `None` when there are no samples.
+    ///
+    /// The sample count widens through `u32` (exact in `f64`'s 52-bit
+    /// mantissa) instead of an `as` cast; a sample set beyond `u32::MAX`
+    /// saturates rather than silently rounding.
     #[must_use]
     pub fn mean(&self) -> Option<LatencyMs> {
         if self.samples.is_empty() {
             return None;
         }
         let sum: f64 = self.samples.iter().map(|s| s.latency.as_f64()).sum();
-        Some(LatencyMs::from_raw(sum / self.samples.len() as f64))
+        let count = f64::from(u32::try_from(self.samples.len()).unwrap_or(u32::MAX));
+        Some(LatencyMs::from_raw(sum / count))
     }
 
     /// The p50 structural size, if any sample carried one.
