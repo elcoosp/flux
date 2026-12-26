@@ -100,7 +100,7 @@ impl std::fmt::Display for TypeKind {
             Self::Fn(params, ret) => {
                 let params = params
                     .iter()
-                    .map(|p| p.to_string())
+                    .map(ToString::to_string)
                     .collect::<Vec<_>>()
                     .join(", ");
                 write!(f, "Fn({params}) -> {ret}")
@@ -116,7 +116,7 @@ impl std::fmt::Display for TypeKind {
             Self::Variant(id, payload) => {
                 let payload = payload
                     .iter()
-                    .map(|p| p.to_string())
+                    .map(ToString::to_string)
                     .collect::<Vec<_>>()
                     .join(", ");
                 write!(f, "{}({payload})", *id)
