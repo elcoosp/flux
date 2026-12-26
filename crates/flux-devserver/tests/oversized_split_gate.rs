@@ -47,6 +47,10 @@ fn allowlist_path() -> PathBuf {
 const SPLIT_FILES: &[(&str, &str)] = &[
     ("assets.rs", "assets/guard.rs"),
     ("watch.rs", "watch/sources.rs"),
+    (
+        "pipeline.rs",
+        "pipeline/{compile,lower,dispatch,frames,queries,sources}.rs",
+    ),
 ];
 
 #[test]
