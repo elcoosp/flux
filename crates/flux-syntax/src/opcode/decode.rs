@@ -100,7 +100,7 @@ impl Opcode {
     pub const fn operand_len(self) -> u8 {
         match self {
             Self::Halt | Self::Nop => width::NONE,
-            Self::LoadNull => width::REG,
+            Self::LoadNull | Self::ListClear => width::REG,
             Self::NegI64
             | Self::NegF64
             | Self::I64ToF64
@@ -109,7 +109,10 @@ impl Opcode {
             | Self::StrLen
             | Self::Mov
             | Self::ToString
-            | Self::ListLen => width::REG_REG,
+            | Self::ListLen
+            | Self::ListRemove
+            | Self::ListRemoveItem
+            | Self::IsNull => width::REG_REG,
             Self::AddI64
             | Self::SubI64
             | Self::MulI64
@@ -133,11 +136,9 @@ impl Opcode {
             | Self::StrEq
             | Self::RecordEq
             | Self::ListGet
-            | Self::ListConcat => width::REG_REG_REG,
-            Self::ListInsert => width::REG_REG_REG,
-            Self::ListRemove => width::REG_REG,
-            Self::ListClear => width::REG,
-            Self::ListRemoveItem => width::REG_REG,
+            | Self::ListConcat
+            | Self::ListInsert
+            | Self::BoolEq => width::REG_REG_REG,
             Self::ReadSignal | Self::WriteSignal | Self::CondJump | Self::CondJumpNot => {
                 width::REG_U32
             }
@@ -147,13 +148,10 @@ impl Opcode {
             Self::LoadIntConst | Self::LoadFloatConst => width::REG_I64,
             Self::Jump => width::I32,
             Self::GasCheck => width::U32,
-            Self::GetField => width::REG_U16_REG,
-            Self::SetField | Self::ExtractField => width::REG_U16_REG,
+            Self::GetField | Self::SetField | Self::ExtractField => width::REG_U16_REG,
             Self::MatchTag => width::REG_U32_I32,
             Self::CallCap => width::CALL_CAP,
             Self::Await => width::AWAIT,
-            Self::IsNull => width::REG_REG,
-            Self::BoolEq => width::REG_REG_REG,
         }
     }
 
