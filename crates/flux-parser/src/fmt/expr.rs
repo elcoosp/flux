@@ -8,562 +8,95 @@
 //!
 //! Operator precedence is preserved with explicit parentheses where the
 //! surrounding context would otherwise re-associate a sub-expression.
+//!
+//! The printer is split into single-responsibility family modules (FLUX-088),
+//! all reachable through this facade:
+//!
+//! * [`literal`] — scalars, lists, records, string/float canonicalization;
+//! * [`operator`] — binary-operator spelling, precedence, parenthesization;
+//! * [`access`] — field access, optional chaining, assignment;
+//! * [`pattern`] — binding patterns, `let` destructuring, `match` arms;
+//! * [`block`] — code blocks, prop blocks, indented declaration bodies;
+//! * [`call`] — argument lists, view calls, lambdas, `ForEach`;
+//! * [`control`] — `if`/`when`/`match`, `provide`, lifecycle blocks,
+//!   `resource`/`await`/`createRef`.
 
-use std::fmt::Write;
+mod access;
+mod block;
+mod call;
+mod control;
+mod literal;
+mod operator;
+mod pattern;
 
-use crate::ast::Arg;
-use crate::ast::BinOp;
-use crate::ast::Block;
-use crate::ast::BlockItem;
-use crate::ast::Expr;
-use crate::ast::ExprKind;
-use crate::ast::FnName;
-use crate::ast::LetPattern;
-use crate::ast::LifecycleKind;
-use crate::ast::MatchPattern;
-use crate::ast::MatchPatternKind;
-use crate::ast::Param;
-use crate::ast::Pattern;
-use crate::ast::StrPart;
-use crate::fmt::indent_str;
+pub(crate) use block::{write_block, write_indented_block};
 
-/// The minimum binary-operator precedence. Used as the base when no parent
-/// operator constrains a sub-expression.
-const PREC_BASE: u8 = 1;
-
-/// Returns the textual spelling of a binary operator.
-fn binop_spelling(op: BinOp) -> &'static str {
-    match op {
-        BinOp::Add => "+",
-        BinOp::Sub => "-",
-        BinOp::Mul => "*",
-        BinOp::Div => "/",
-        BinOp::Rem => "%",
-        BinOp::Eq => "==",
-        BinOp::Ne => "!=",
-        BinOp::Lt => "<",
-        BinOp::Gt => ">",
-        BinOp::Le => "<=",
-        BinOp::Ge => ">=",
-        BinOp::And => "&&",
-        BinOp::Or => "||",
-    }
-}
-
-/// Returns the binding precedence of a binary operator (higher binds tighter).
-fn binop_precedence(op: BinOp) -> u8 {
-    match op {
-        BinOp::Or => 1,
-        BinOp::And => 2,
-        BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Gt | BinOp::Le | BinOp::Ge => 3,
-        BinOp::Add | BinOp::Sub => 4,
-        BinOp::Mul | BinOp::Div | BinOp::Rem => 5,
-    }
-}
-
-/// Whether `ty` is a code block (child views / statements) rather than a prop
-/// block (`Image(url) { width: size }`). A block with no items is treated as a
-/// code block to keep the empty-body shape stable.
-fn is_code_block(block: &Block) -> bool {
-    !block
-        .items
-        .iter()
-        .all(|item| matches!(item, BlockItem::Prop { .. }))
-}
-
-/// Appends a single block item at zero indentation (for inline braced bodies).
-fn write_block_item(out: &mut String, item: &BlockItem, indent: usize) {
-    match item {
-        BlockItem::State(state) => {
-            out.push_str("state ");
-            out.push_str(&state.name.name);
-            if let Some(ty) = &state.ty {
-                out.push_str(": ");
-                crate::fmt::ty::write_type(out, ty);
-            }
-            out.push_str(" = ");
-            write_expr(out, &state.init, indent);
-        }
-        BlockItem::Derived(derived) => {
-            out.push_str("derived ");
-            out.push_str(&derived.name.name);
-            if let Some(ty) = &derived.ty {
-                out.push_str(": ");
-                crate::fmt::ty::write_type(out, ty);
-            }
-            out.push_str(" = ");
-            write_expr(out, &derived.init, indent);
-        }
-        BlockItem::Prop { name, value } => {
-            out.push_str(&name.name);
-            out.push_str(": ");
-            write_expr(out, value, indent);
-        }
-        BlockItem::Expr(expr) => write_expr(out, expr, indent),
-    }
-}
-
-/// Appends a component/`fn` body as an indentation-delimited block: the header
-/// line is at `indent`, each child at `indent + 1`, no braces. This is the
-/// canonical shape the parser's `indented_block` reads for `compo`/`fn` bodies
-/// (as distinct from braced code/prop blocks).
-pub(crate) fn write_indented_block(out: &mut String, block: &Block, indent: usize) {
-    let child = indent + 1;
-    out.push('\n');
-    for item in &block.items {
-        out.push_str(&indent_str(child));
-        write_block_item(out, item, child);
-        out.push('\n');
-    }
-}
-
-/// Appends `block` at `indent` levels, choosing the canonical shape:
-/// * prop block — `name: value` lines, for a view-call prop block;
-/// * code block — indented child lines (statements / views);
-/// * `forEach` body — `binding =>` then an indented single body line.
-pub(crate) fn write_block(out: &mut String, block: &Block, indent: usize, is_for_each: bool) {
-    if is_for_each {
-        out.push_str(" { ");
-        debug_assert_eq!(block.params.len(), 1);
-        if let Some(param) = block.params.first() {
-            write_pattern(out, param);
-        }
-        out.push_str(" =>\n");
-        let child = indent + 1;
-        if let Some(BlockItem::Expr(body)) = block.items.first() {
-            out.push_str(&indent_str(child));
-            write_expr(out, body, child);
-        }
-        out.push('\n');
-        out.push_str(&indent_str(indent));
-        out.push('}');
-        return;
-    }
-
-    if is_code_block(block) {
-        out.push_str(" {\n");
-        let child = indent + 1;
-        for item in &block.items {
-            out.push_str(&indent_str(child));
-            write_block_item(out, item, child);
-            out.push('\n');
-        }
-        out.push_str(&indent_str(indent));
-        out.push('}');
-    } else {
-        out.push_str(" {\n");
-        let child = indent + 1;
-        for item in &block.items {
-            if let BlockItem::Prop { name, value } = item {
-                out.push_str(&indent_str(child));
-                out.push_str(&name.name);
-                out.push_str(": ");
-                write_expr(out, value, child);
-                out.push('\n');
-            }
-        }
-        out.push_str(&indent_str(indent));
-        out.push('}');
-    }
-}
-
-/// Appends a lambda parameter list (`a, b`), with no surrounding delimiters.
-fn write_lambda_params(out: &mut String, params: &[Param]) {
-    for (index, param) in params.iter().enumerate() {
-        if index > 0 {
-            out.push_str(", ");
-        }
-        out.push_str(&param.name.name);
-        if let Some(ty) = &param.ty {
-            out.push_str(": ");
-            crate::fmt::ty::write_type(out, ty);
-        }
-    }
-}
-
-/// Appends a closing `)`-delimited argument list (call or annotation args).
-fn write_args(out: &mut String, args: &[Arg], indent: usize) {
-    out.push('(');
-    for (index, arg) in args.iter().enumerate() {
-        if index > 0 {
-            out.push_str(", ");
-        }
-        match arg {
-            Arg::Positional(expr) => write_expr(out, expr, indent),
-            Arg::Named { name, value } => {
-                out.push_str(&name.name);
-                out.push_str(": ");
-                write_expr(out, value, indent);
-            }
-        }
-    }
-    out.push(')');
-}
-
-/// Appends a binding pattern (`item`, `_`, `a, b`, `{ a, b }`).
-fn write_pattern(out: &mut String, pattern: &Pattern) {
-    match pattern {
-        Pattern::Ident(ident) => out.push_str(&ident.name),
-        Pattern::Wildcard(_) => out.push('_'),
-    }
-}
-
-/// Appends a `let`-binding pattern (`x`, `(a, b)`, `{ a, b }`).
-fn write_let_pattern(out: &mut String, pattern: &LetPattern) {
-    match pattern {
-        LetPattern::Ident(ident) => out.push_str(&ident.name),
-        LetPattern::Tuple(parts) => {
-            out.push('(');
-            for (index, part) in parts.iter().enumerate() {
-                if index > 0 {
-                    out.push_str(", ");
-                }
-                write_let_pattern(out, part);
-            }
-            out.push(')');
-        }
-        LetPattern::Record(idents) => {
-            out.push('{');
-            for (index, ident) in idents.iter().enumerate() {
-                if index > 0 {
-                    out.push_str(", ");
-                }
-                out.push_str(&ident.name);
-            }
-            out.push('}');
-        }
-    }
-}
-
-/// Appends a `match` arm pattern (`_`, `Circle(r)`, `0`, `n if n > 0`).
-fn write_match_pattern(out: &mut String, pattern: &MatchPattern) {
-    match &pattern.kind {
-        MatchPatternKind::Wildcard => out.push('_'),
-        MatchPatternKind::Literal(expr) => write_expr(out, expr, 0),
-        MatchPatternKind::Variant { name, fields } => {
-            out.push_str(&name.name);
-            if !fields.is_empty() {
-                out.push('(');
-                for (index, field) in fields.iter().enumerate() {
-                    if index > 0 {
-                        out.push_str(", ");
-                    }
-                    write_pattern(out, field);
-                }
-                out.push(')');
-            }
-        }
-        MatchPatternKind::Guard { name, cond } => {
-            out.push_str(&name.name);
-            out.push_str(" if ");
-            write_expr(out, cond, 0);
-        }
-    }
-}
+use crate::ast::{Expr, ExprKind, FnName};
 
 /// Appends a function/method name, quoting operator names as written.
 pub(crate) fn write_fn_name(out: &mut String, name: &FnName) {
     out.push_str(&name.text);
 }
 
-/// Appends a string literal, re-escaping its pieces canonically.
-fn write_string(out: &mut String, parts: &[StrPart]) {
-    out.push('"');
-    for part in parts {
-        match part {
-            StrPart::Text(text) => {
-                for ch in text.chars() {
-                    match ch {
-                        '"' => out.push_str("\\\""),
-                        '\\' => out.push_str("\\\\"),
-                        '\n' => out.push_str("\\n"),
-                        '\t' => out.push_str("\\t"),
-                        '\r' => out.push_str("\\r"),
-                        // Re-escape braces so interpolated strings round-trip:
-                        // the parser reads `\{` / `\}` as literal braces in text
-                        // (push_escape), so the formatter must emit the escapes.
-                        '{' => out.push_str("\\{"),
-                        '}' => out.push_str("\\}"),
-                        other => out.push(other),
-                    }
-                }
-            }
-            StrPart::Interp(expr) => {
-                out.push('{');
-                write_expr(out, expr, 0);
-                out.push('}');
-            }
-        }
-    }
-    out.push('"');
-}
-
-/// Appends a float literal canonically: always with a decimal point, normalized
-/// via `format!("{val:.6?}")` is avoided — we re-render with sufficient
-/// precision and trim trailing zeros so `0.5` and `0.500000` both print `0.5`.
-fn write_float(out: &mut String, val: f64) {
-    if val.is_nan() {
-        out.push_str("NaN");
-        return;
-    }
-    if val.is_infinite() {
-        if val < 0.0 {
-            out.push_str("-inf");
-        } else {
-            out.push_str("inf");
-        }
-        return;
-    }
-    // Render with full round-trip precision, then ensure a decimal point so the
-    // lexer classifies it as a float and not an int.
-    let mut rendered = format!("{val:.15}");
-    // Trim trailing zeros after the decimal point.
-    if let Some(dot) = rendered.find('.') {
-        let trimmed = rendered.trim_end_matches('0');
-        if trimmed.ends_with('.') {
-            rendered.truncate(dot + 2); // keep one trailing zero: `1.0`
-        } else {
-            rendered = trimmed.to_owned();
-        }
-    }
-    if !rendered.contains('.') {
-        // Whole number: the lexer needs a decimal to read a float.
-        let _ = write!(out, "{val:.1}");
-        return;
-    }
-    out.push_str(&rendered);
-}
-
 /// Appends `expr` at `indent` levels, wrapping it in parentheses whenever its
-/// precedence is lower than `parent_prec` so the parse round-trips unchanged.
+/// precedence is lower than the base precedence so the parse round-trips
+/// unchanged.
 pub(crate) fn write_expr(out: &mut String, expr: &Expr, indent: usize) {
-    write_expr_prec(out, expr, indent, PREC_BASE)
+    write_expr_prec(out, expr, indent, operator::PREC_BASE);
 }
 
-/// Like [`write_expr`] but honours binary-operator precedence.
+/// Like [`write_expr`] but honours binary-operator precedence: each family
+/// module prints exactly one `ExprKind` shape, so the dispatcher below is the
+/// single place that maps a variant to its printer.
 fn write_expr_prec(out: &mut String, expr: &Expr, indent: usize, parent_prec: u8) {
     match &expr.kind {
-        ExprKind::Int(value) => {
-            let _ = write!(out, "{value}");
-        }
-        ExprKind::Float(value) => write_float(out, *value),
-        ExprKind::Bool(value) => out.push_str(if *value { "true" } else { "false" }),
-        ExprKind::Null => out.push_str("Null"),
-        ExprKind::Elided => out.push_str("..."),
-        ExprKind::Str(parts) => write_string(out, parts),
-        ExprKind::Ident(ident) if ident.name.is_empty() => {
-            // An empty-name ident only appears for anonymous record literals;
-            // never print it standalone.
-        }
-        ExprKind::Ident(ident) => out.push_str(&ident.name),
-        ExprKind::List(items) => {
-            out.push('[');
-            for (index, item) in items.iter().enumerate() {
-                if index > 0 {
-                    out.push_str(", ");
-                }
-                write_expr(out, item, indent);
-            }
-            out.push(']');
-        }
-        ExprKind::Record { name, fields } => {
-            if !name.name.is_empty() {
-                out.push_str(&name.name);
-                out.push(' ');
-            }
-            out.push_str("{ ");
-            for (index, (field, value)) in fields.iter().enumerate() {
-                if index > 0 {
-                    out.push_str(", ");
-                }
-                out.push_str(&field.name);
-                out.push_str(": ");
-                write_expr(out, value, indent);
-            }
-            out.push_str(" }");
-        }
+        ExprKind::Int(value) => literal::write_int(out, *value),
+        ExprKind::Float(value) => literal::write_float(out, *value),
+        ExprKind::Bool(value) => literal::write_bool(out, *value),
+        ExprKind::Null => literal::write_null(out),
+        ExprKind::Elided => literal::write_elided(out),
+        ExprKind::Str(parts) => literal::write_string(out, parts),
+        ExprKind::Ident(name) => literal::write_ident(out, name),
+        ExprKind::List(items) => literal::write_list(out, items, indent),
+        ExprKind::Record { name, fields } => literal::write_record(out, name, fields, indent),
         ExprKind::Binary { op, lhs, rhs } => {
-            let prec = binop_precedence(*op);
-            let needs_parens = parent_prec > prec;
-            if needs_parens {
-                out.push('(');
-            }
-            write_expr_prec(out, lhs, indent, prec);
-            out.push(' ');
-            out.push_str(binop_spelling(*op));
-            out.push(' ');
-            // For left-associative operators, the right operand of the
-            // same precedence must keep its parens: `a - (b - c)` ≠ `a - b - c`.
-            write_expr_prec(out, rhs, indent, prec + 1);
-            if needs_parens {
-                out.push(')');
-            }
+            operator::write_binary(out, *op, lhs, rhs, indent, parent_prec);
         }
-        ExprKind::Field { base, field } => {
-            write_expr(out, base, indent);
-            out.push('.');
-            out.push_str(&field.name);
-        }
-        ExprKind::OptField { base, field } => {
-            write_expr(out, base, indent);
-            out.push_str("?.");
-            out.push_str(&field.name);
-        }
+        ExprKind::Field { base, field } => access::write_field(out, base, field, indent),
+        ExprKind::OptField { base, field } => access::write_opt_field(out, base, field, indent),
         ExprKind::Call {
             callee,
             args,
             trailing,
-        } => {
-            write_expr(out, callee, indent);
-            match (args.is_empty(), trailing.is_some()) {
-                // A `Call` node with no arguments and no trailing block must keep
-                // its parentheses (`Home()`) so it round-trips as a `Call` rather
-                // than collapsing to a bare `Ident` (which the parser reads as a
-                // different node kind).
-                (true, false) => out.push_str("()"),
-                // A view call with children but no arguments: `Column { … }`.
-                (true, true) => {
-                    if let Some(block) = trailing {
-                        write_block(out, block, indent, false);
-                    }
-                }
-                // A call with arguments: `Button(text: "x")`, optionally with a
-                // trailing block.
-                (false, _) => {
-                    write_args(out, args, indent);
-                    if let Some(block) = trailing {
-                        write_block(out, block, indent, false);
-                    }
-                }
-            }
-        }
+        } => call::write_call(out, callee, args, trailing.as_deref(), indent),
         ExprKind::Let { pattern, value } => {
-            out.push_str("let ");
-            write_let_pattern(out, pattern);
-            if let Some(value) = value {
-                out.push_str(" = ");
-                write_expr(out, value, indent);
-            }
+            pattern::write_let(out, pattern, value.as_deref(), indent);
         }
-        ExprKind::Assign { target, value } => {
-            write_expr(out, target, indent);
-            out.push_str(" = ");
-            write_expr(out, value, indent);
-        }
+        ExprKind::Assign { target, value } => access::write_assign(out, target, value, indent),
         ExprKind::If {
             cond,
             then_block,
             else_branch,
-        } => {
-            out.push_str("if ");
-            write_expr(out, cond, indent);
-            write_block(out, then_block, indent, false);
-            if let Some(else_branch) = else_branch {
-                out.push(' ');
-                out.push_str("else ");
-                match &else_branch.kind {
-                    ExprKind::If { .. } => write_expr(out, else_branch, indent),
-                    ExprKind::Lambda { body, .. } => write_block(out, body, indent, false),
-                    _ => write_expr(out, else_branch, indent),
-                }
-            }
-        }
+        } => control::write_if(out, cond, then_block, else_branch.as_deref(), indent),
         ExprKind::When {
             cond,
             then_block,
             otherwise,
-        } => {
-            out.push_str("when ");
-            write_expr(out, cond, indent);
-            write_block(out, then_block, indent, false);
-            if let Some(otherwise) = otherwise {
-                out.push(' ');
-                out.push_str("otherwise");
-                write_block(out, otherwise, indent, false);
-            }
-        }
-        ExprKind::Match { scrutinee, arms } => {
-            out.push_str("match ");
-            write_expr(out, scrutinee, indent);
-            out.push_str(" {\n");
-            let child = indent + 1;
-            for arm in arms {
-                out.push_str(&indent_str(child));
-                write_match_pattern(out, &arm.pattern);
-                out.push_str(" => ");
-                write_expr(out, &arm.body, child);
-                out.push('\n');
-            }
-            out.push_str(&indent_str(indent));
-            out.push('}');
-        }
+        } => control::write_when(out, cond, then_block, otherwise.as_deref(), indent),
+        ExprKind::Match { scrutinee, arms } => control::write_match(out, scrutinee, arms, indent),
         ExprKind::ForEach { items, key, body } => {
-            out.push_str("ForEach(");
-            write_expr(out, items, 0);
-            out.push_str(", key: ");
-            write_expr(out, key, 0);
-            out.push(')');
-            write_block(out, body, indent, true);
+            call::write_for_each(out, items, key, body, indent);
         }
         ExprKind::Provide { context, value } => {
-            out.push_str("provide ");
-            out.push_str(&context.name);
-            out.push_str(" with ");
-            write_expr(out, value, indent);
+            control::write_provide(out, context, value, indent);
         }
-        ExprKind::UseContext(ident) => {
-            out.push_str("useContext(");
-            out.push_str(&ident.name);
-            out.push(')');
-        }
-        ExprKind::Lambda { params, body } => {
-            if params.is_empty() {
-                out.push_str("||");
-            } else {
-                out.push('|');
-                write_lambda_params(out, params);
-                out.push('|');
-            }
-            write_block(out, body, indent, false);
-        }
+        ExprKind::UseContext(name) => control::write_use_context(out, name),
+        ExprKind::Lambda { params, body } => call::write_lambda(out, params, body, indent),
         ExprKind::Lifecycle { kind, body } => {
-            out.push_str(lifecycle_name(*kind));
-            write_block(out, body, indent, false);
+            control::write_lifecycle(out, *kind, body, indent);
         }
-        ExprKind::Resource(expr) => {
-            out.push_str("resource(");
-            write_expr(out, expr, 0);
-            out.push(')');
-        }
-        ExprKind::Await(expr) => {
-            out.push_str("await ");
-            write_expr(out, expr, indent);
-        }
-        ExprKind::CreateRef { args } => {
-            out.push_str("createRef");
-            if !args.is_empty() {
-                out.push('[');
-                for (index, arg) in args.iter().enumerate() {
-                    if index > 0 {
-                        out.push_str(", ");
-                    }
-                    crate::fmt::ty::write_type(out, arg);
-                }
-                out.push(']');
-            }
-            out.push_str("()");
-        }
-    }
-}
-
-/// Returns the keyword spelling of a lifecycle form.
-fn lifecycle_name(kind: LifecycleKind) -> &'static str {
-    match kind {
-        LifecycleKind::OnMount => "onMount",
-        LifecycleKind::OnCleanup => "onCleanup",
-        LifecycleKind::Effect => "effect",
-        LifecycleKind::Derived => "derived",
-        LifecycleKind::Batch => "batch",
-        LifecycleKind::Untrack => "untrack",
+        ExprKind::Resource(inner) => control::write_resource(out, inner),
+        ExprKind::Await(inner) => control::write_await(out, inner, indent),
+        ExprKind::CreateRef { args } => control::write_create_ref(out, args),
     }
 }
