@@ -1,6 +1,6 @@
 ---
 id: FLUX-059
-status: implemented
+status: done   # verified 2026-12-26: flamegraph (views/timeline.rs + perf_record.rs), ingest_perf_record in state.rs, TelemetryEvent::PerfRecord wire variant, devserver broadcast (pipeline.rs perf_records_* + debug_bridge router_broadcasts_perf_record_to_subscribers) — all landed 2026-08-30 (d23adccc/c04d4122); status line was stale at `implemented`
 lane: LANE-P
 phase: "Phase 4"
 blocked_by: []
