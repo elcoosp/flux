@@ -44,12 +44,16 @@ impl StringTable {
     /// Interns `text`, returning its existing ID when already present.
     ///
     /// IDs are assigned densely from zero in first-insertion order, which the
-    /// wire protocol relies on for delta encoding.
+    /// wire protocol relies on for delta encoding. The count-to-ID conversion
+    /// is checked (`StringId` is a `u32`): an interning table beyond
+    /// `u32::MAX` entries saturates instead of silently wrapping — unreachable
+    /// for any real source file, and the FLUX-084 wire ceilings bound the id
+    /// space long before that.
     pub fn intern(&mut self, text: &str) -> StringId {
         if let Some(id) = self.lookup.get(text) {
             return *id;
         }
-        let id = self.strings.len() as StringId;
+        let id = StringId::try_from(self.strings.len()).unwrap_or(StringId::MAX);
         self.strings.push(text.to_owned());
         self.lookup.insert(text.to_owned(), id);
         id
@@ -81,10 +85,12 @@ impl StringTable {
 
     /// Iterates over every interned string paired with its ID, in ID order.
     pub fn iter(&self) -> impl Iterator<Item = (StringId, &str)> {
-        self.strings
-            .iter()
-            .enumerate()
-            .map(|(index, text)| (index as StringId, text.as_str()))
+        self.strings.iter().enumerate().map(|(index, text)| {
+            (
+                StringId::try_from(index).unwrap_or(StringId::MAX),
+                text.as_str(),
+            )
+        })
     }
 
     /// Returns the strings interned at or after `id`, in ID order.
