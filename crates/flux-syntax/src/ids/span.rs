@@ -1,6 +1,12 @@
-use super::fnv::*;
+use super::fnv::FileId;
 use serde::{Deserialize, Serialize};
+/// A span into one source file: a `(file_id, start..end)` byte range. Every
+/// error carries one (AGENTS.md §2.1).
 ///
+/// # Examples
+///
+/// ```
+/// # use flux_syntax::Span;
 /// let span = Span::new(0, 10, 20);
 /// assert!(span.contains(10));
 /// assert!(!span.contains(20));
@@ -35,7 +41,7 @@ impl Span {
         let mut line: u16 = 1;
         let mut col: u16 = 1;
         for (i, ch) in source.char_indices() {
-            if (i as u32) >= byte {
+            if i >= u64::from(byte) as usize {
                 break;
             }
             if ch == '\n' {
@@ -116,14 +122,10 @@ impl SourceExcerpt {
         // Clamp to char boundaries so a mid-UTF-8 span never panics (T-604.11).
         let floor_start = floor_char_boundary(source, safe_start);
         let ceil_start = ceil_char_boundary(source, safe_start);
-        let line_start = source[..floor_start]
-            .rfind('\n')
-            .map(|i| i + 1)
-            .unwrap_or(0);
+        let line_start = source[..floor_start].rfind('\n').map_or(0, |i| i + 1);
         let line_end = source[ceil_start..]
             .find('\n')
-            .map(|i| ceil_start + i)
-            .unwrap_or(source.len());
+            .map_or(source.len(), |i| ceil_start + i);
         let snippet = source[line_start..line_end.min(source.len())]
             .trim()
             .to_owned();
