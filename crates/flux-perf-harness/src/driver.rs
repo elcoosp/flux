@@ -16,7 +16,7 @@ use crate::metric::{MetricKind, MetricRecord, MetricSample, Scenario};
 /// `node_count` leaves are arranged under a balanced binary spine so the tree is
 /// identical across runs and across platforms — the measurement must vary, not
 /// the input. The tree is intentionally just a count + depth description; the
-/// host adapter decides how to materialize it (Compose views, UIKit views, codegen
+/// host adapter decides how to materialize it (Compose views, `UIKit` views, codegen
 /// output). Keeping it data-only means the driver needs no UI dependency.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FixtureTree {
