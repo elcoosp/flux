@@ -15,6 +15,14 @@
 //! valid closures of the ADR-0048 question — [`Adr48Decision`] is a recorded
 //! result, not a pass/fail; the gate only fails when the legs themselves are
 //! malformed or the collection is incomplete ([`Adr48ReportError`]).
+//!
+//! Split into single-responsibility modules (FLUX-088 slice 5): [`report`]
+//! carries the collection-level scan (locating the two legs in a mixed record
+//! file) on top of the two-leg decision this module evaluates.
+
+pub use report::{Adr48ReportError, adr48_report};
+
+mod report;
 
 use std::fmt;
 
@@ -29,10 +37,10 @@ use crate::metric::{LatencyMs, MetricKind, MetricRecord, Scenario};
 pub const REGRESSION_TOLERANCE: f64 = 1.10;
 
 /// The iOS baseline leg: scenario tag of the imperative `FluxUIKit` record.
-const IMPERATIVE_LEG: &str = "ios-imperative-dev";
+pub(crate) const IMPERATIVE_LEG: &str = "ios-imperative-dev";
 
 /// The iOS spike leg: scenario tag of the declarative `SwiftUI` record.
-const DECLARATIVE_LEG: &str = "ios-declarative-dev";
+pub(crate) const DECLARATIVE_LEG: &str = "ios-declarative-dev";
 
 /// The decision ADR-0048 Phase-2 produces from the two measured legs.
 ///
@@ -141,22 +149,6 @@ pub enum Adr48Error {
     /// undefined — a broken measurement, not a free pass.
     #[error("imperative baseline p95 must be a positive latency, got {0} ms")]
     NonPositiveBaseline(f64),
-}
-
-/// Why [`adr48_report`] could not evaluate the decision over a collection.
-#[derive(Clone, Debug, PartialEq, Error)]
-pub enum Adr48ReportError {
-    /// The named leg(s) were absent from the collection — a partial
-    /// collection must never silently pass as a recorded decision.
-    #[error("ADR-0048 decision not evaluable: missing leg(s) {0:?}")]
-    MissingLegs(Vec<&'static str>),
-    /// A leg appears more than once (e.g. concatenated device runs); picking
-    /// one arbitrarily would record numbers that match no single run.
-    #[error("ADR-0048 decision ambiguous: leg `{0}` appears more than once")]
-    DuplicateLeg(&'static str),
-    /// The legs were found but the comparison itself was malformed.
-    #[error(transparent)]
-    Decision(#[from] Adr48Error),
 }
 
 /// Validates one leg's scenario and kind, as the ADR-0048 gate names them.
@@ -269,57 +261,5 @@ fn explain(decision: Adr48Decision, spike_budget: &GateVerdict, regression_ratio
                 (REGRESSION_TOLERANCE - 1.0) * 100.0
             )
         }
-    }
-}
-
-/// Locates the two ADR-0048 legs inside a collected record file and runs
-/// [`adr48_decision`] over them.
-///
-/// A CI record file mixes the Android record, the FLUX-056 scroll records and
-/// the two iOS legs; this is the entry point the `ci_ondevice` example calls
-/// so a partial collection (one leg, not the other) fails closed instead of
-/// silently reading as "decision recorded".
-///
-/// # Errors
-/// [`Adr48ReportError::MissingLegs`] naming every absent leg, or
-/// [`Adr48ReportError::DuplicateLeg`] when a leg appears more than once, or
-/// the underlying [`Adr48Error`] from the comparison.
-pub fn adr48_report(records: &[MetricRecord]) -> Result<Adr48Verdict, Adr48ReportError> {
-    let mut imperative: Option<&MetricRecord> = None;
-    let mut declarative: Option<&MetricRecord> = None;
-    for record in records {
-        match record.scenario {
-            Scenario::IosImperativeDev if record.kind == MetricKind::NodeMutation => {
-                if imperative.is_some() {
-                    return Err(Adr48ReportError::DuplicateLeg(IMPERATIVE_LEG));
-                }
-                imperative = Some(record);
-            }
-            Scenario::IosDeclarativeDev if record.kind == MetricKind::NodeMutation => {
-                if declarative.is_some() {
-                    return Err(Adr48ReportError::DuplicateLeg(DECLARATIVE_LEG));
-                }
-                declarative = Some(record);
-            }
-            _ => {}
-        }
-    }
-
-    let mut missing: Vec<&'static str> = Vec::new();
-    if imperative.is_none() {
-        missing.push(IMPERATIVE_LEG);
-    }
-    if declarative.is_none() {
-        missing.push(DECLARATIVE_LEG);
-    }
-    if !missing.is_empty() {
-        return Err(Adr48ReportError::MissingLegs(missing));
-    }
-
-    // Both legs were located exactly once (`missing` is empty), so the match's
-    // second arm only fires with the legs it names.
-    match (imperative, declarative) {
-        (Some(base), Some(spike)) => adr48_decision(base, spike).map_err(From::from),
-        (_, _) => Err(Adr48ReportError::MissingLegs(missing)),
     }
 }
