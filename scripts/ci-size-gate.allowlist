@@ -63,10 +63,13 @@ fuzz/examples/gen_corpus.rs
 runtimes/android/app/src/main/kotlin/dev/flux/app/ShadowTreeRenderer.kt
 runtimes/android/app/src/main/kotlin/dev/flux/app/native/AndroidNativeCapabilityHost.kt
 runtimes/android/host/src/main/kotlin/dev/flux/host/FluxExecutor.kt
-runtimes/android/host/src/main/kotlin/dev/flux/host/shadow/ShadowTree.kt
+# [FLUX-088 slice 9] runtimes/android/host/.../shadow/ShadowTree.kt split into
+# ShadowTree.kt (state root) + ShadowTree{ApplyFrame,ApplyPatch,Build,ForEach,
+# ForEachIds,Materialize,Router,Adapter}.kt extension modules; gate re-armed.
 runtimes/android/host/src/main/kotlin/dev/flux/host/vm/CapabilityRegistry.kt
-runtimes/android/host/src/main/kotlin/dev/flux/host/vm/FluxBytecodeVM.kt
-runtimes/android/host/src/main/kotlin/dev/flux/host/vm/StepResult.kt
+# [FLUX-088 slice 8] runtimes/android/host/.../vm/FluxBytecodeVM.kt + StepResult.kt
+# split into FluxBytecodeVM (entry points) + Interp.kt + StepDispatch.kt +
+# Ops{Arith,Compare,Control,Memory,String,Capability}.kt; gate re-armed.
 runtimes/android/host/src/main/kotlin/dev/flux/host/vm/debug/Telemetry.kt
 runtimes/android/host/src/main/kotlin/dev/flux/host/wire/FrameDeserializer.kt
 runtimes/ios/FluxHost/Sources/FluxHost/AdapterKit.swift
