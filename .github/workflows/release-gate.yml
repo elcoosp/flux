@@ -79,6 +79,167 @@ jobs:
     name: component · dev/release parity + stdlib↔kit contract
     uses: ./.github/workflows/parity-check.yml
 
+  # --- T-507 exit gate: the three-decoder wire-fixture gate, no skips ---
+  # macos-latest is the only GitHub-hosted runner that can host all three
+  # decoder toolchains at once (Rust + Xcode/iOS simulator + JDK/Android
+  # SDK), so this is where `wire-fixtures-gate.sh --require-all` can prove
+  # the T-507 criterion "the three-decoder gate runs without skips": every
+  # leg runs, and any leg that cannot run fails the gate instead of skipping.
+  wire-fixture-gate:
+    name: wire-fixture-gate (three-decoder, no skips)
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Rust toolchain (nightly, matches rust-toolchain.toml)
+        run: rustup toolchain install nightly-2026-08-28 --profile minimal --component rustfmt,clippy
+
+      - name: Set up JDK 17 (gradle toolchain for the Kotlin decoder leg)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Ensure Android SDK platform 37 + build-tools (Kotlin decoder leg)
+        run: |
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}"
+          export PATH="$SDK_DIR/cmdline-tools/latest/bin:$PATH"
+          yes | sdkmanager --licenses >/dev/null || true
+          if ! ls -d "$SDK_DIR"/platforms/android-37* >/dev/null 2>&1; then
+            sdkmanager "platforms;android-37.0" || sdkmanager --channel=3 "platforms;android-37.0"
+          fi
+          # AGP compileSdk=37 looks for platforms/android-37; some images ship
+          # only android-37.0+ minor dirs — link the base name if missing
+          # (same pattern as android-check.yml).
+          if [ ! -d "$SDK_DIR/platforms/android-37" ] && [ -d "$SDK_DIR/platforms/android-37.0" ]; then
+            ln -s android-37.0 "$SDK_DIR/platforms/android-37"
+          fi
+          sdkmanager "build-tools;37.0.0" "platform-tools" >/dev/null || true
+          echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
+
+      - name: Install XcodeGen + generate the iOS project (Swift decoder leg)
+        run: |
+          brew install xcodegen
+          (cd runtimes/ios && xcodegen generate)
+
+      - name: Resolve + boot a simulator (the gate only tests booted devices)
+        id: sim
+        run: |
+          sdk_version=$(xcrun --sdk iphonesimulator --show-sdk-version)
+          runtime_id=$(xcrun simctl list runtimes | grep -E "iOS ${sdk_version} " | head -1 | awk '{print $NF}' | tr -d '()')
+          if [ -z "$runtime_id" ]; then
+            echo "iOS $sdk_version simulator runtime not installed; downloading iOS platform..."
+            xcodebuild -downloadPlatform iOS
+            runtime_id=$(xcrun simctl list runtimes | grep -E "iOS ${sdk_version} " | head -1 | awk '{print $NF}' | tr -d '()')
+          fi
+          if [ -z "$runtime_id" ]; then
+            echo "::error::iOS $sdk_version simulator runtime unavailable after download"
+            xcrun simctl list runtimes
+            exit 1
+          fi
+          xcrun simctl delete "FluxWireGate" 2>/dev/null || true
+          create_out=$(xcrun simctl create "FluxWireGate" "iPhone 17 Pro" "$runtime_id" 2>&1 || true)
+          sim_id=$(printf '%s' "$create_out" | grep -Eo '[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}' | head -1)
+          if [ -z "$sim_id" ]; then
+            echo "::error::failed to create simulator FluxWireGate on runtime $runtime_id: $create_out"
+            exit 1
+          fi
+          # The gate script only picks up BOOTED devices; boot (async) here —
+          # `xcodebuild test` inside the gate tolerates an already-booted sim.
+          xcrun simctl boot "$sim_id"
+          echo "sim_id=$sim_id" >> "$GITHUB_OUTPUT"
+
+      - name: Three-decoder wire-fixture gate (fail closed, zero skips)
+        env:
+          FLUX_WIRE_FIXTURES: fixtures/wire
+        run: bash scripts/wire-fixtures-gate.sh --require-all
+
+      - name: Remove simulator
+        if: always() && steps.sim.outputs.sim_id != ''
+        run: xcrun simctl delete "${{ steps.sim.outputs.sim_id }}"
+
+  # --- T-605 rehearsal step 2: a real minified release APK, every push ---
+  # The rehearsal table (PROGRESS.md "Release rehearsal") recorded
+  # `./gradlew :app:assembleRelease` as TOOLCHAIN MISSING in every local
+  # environment; this job makes that step machine-enforced instead of
+  # aspirational. The release build type has isMinifyEnabled + shrinkResources
+  # (T-335.7), so the artifact proves R8 ran via mapping.txt; the APK is
+  # signed with a throwaway debug keystore (debug-signing acceptable in CI
+  # per T-605) so `apksigner verify` can attest the signed artifact.
+  android-release-apk:
+    name: android-release-apk (assembleRelease, minified + signed)
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+
+      - name: Ensure Android SDK platform 37 + build-tools
+        run: |
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          export PATH="$SDK_DIR/cmdline-tools/latest/bin:$PATH"
+          yes | sdkmanager --licenses >/dev/null || true
+          if ls -d "$SDK_DIR"/platforms/android-37* >/dev/null 2>&1; then
+            echo "android-37 platform present: $(ls -d "$SDK_DIR"/platforms/android-37* | head -1)"
+          else
+            sdkmanager "platforms;android-37.0" || sdkmanager --channel=3 "platforms;android-37.0"
+          fi
+          if [ ! -d "$SDK_DIR/platforms/android-37" ] && [ -d "$SDK_DIR/platforms/android-37.0" ]; then
+            ln -s android-37.0 "$SDK_DIR/platforms/android-37"
+          fi
+          echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
+
+      - name: Assemble the release APK (minify + shrink resources)
+        run: ./gradlew :runtimes:android:app:assembleRelease --console=plain --no-daemon
+
+      - name: Sign with a debug keystore (debug-signing acceptable in CI per T-605)
+        run: |
+          set -euo pipefail
+          BUILD_TOOLS="${ANDROID_HOME}/build-tools/37.0.0"
+          KS="$HOME/flux-ci-debug.keystore"
+          keytool -genkeypair -v \
+            -keystore "$KS" -storepass fluxci -keypass fluxci \
+            -alias fluxci -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=Flux CI Debug, OU=CI, O=Flux, C=US" >/dev/null
+          APK="$(ls runtimes/android/app/build/outputs/apk/release/*.apk | head -1)"
+          "$BUILD_TOOLS/zipalign" -f -p 4 "$APK" "$APK.aligned"
+          "$BUILD_TOOLS/apksigner" sign --ks "$KS" --ks-pass pass:fluxci \
+            --out "$APK.signed" "$APK.aligned"
+          mv "$APK.signed" "$APK"
+          rm -f "$APK.aligned"
+          "$BUILD_TOOLS/apksigner" verify "$APK"
+          echo "signed+verified: $APK"
+
+      - name: Assert the artifact is real and minified (T-335.7 / T-605)
+        run: |
+          set -euo pipefail
+          APK="$(ls runtimes/android/app/build/outputs/apk/release/*.apk | head -1)"
+          MAPPING="runtimes/android/app/build/outputs/mapping/release/mapping.txt"
+          [ -s "$APK" ] || { echo "::error::release APK missing or empty: $APK"; exit 1; }
+          [ -s "$MAPPING" ] || { echo "::error::R8 mapping.txt missing — release build did not minify (T-335.7 regression)"; exit 1; }
+          unzip -l "$APK" | grep -q "classes.dex" || { echo "::error::APK has no classes.dex"; exit 1; }
+          echo "release APK: $(du -h "$APK" | cut -f1), mapping.txt present (R8 ran)"
+
+      - name: Upload the release APK + mapping
+        uses: actions/upload-artifact@v4
+        with:
+          name: flux-release-apk
+          path: |
+            runtimes/android/app/build/outputs/apk/release/*.apk
+            runtimes/android/app/build/outputs/mapping/release/mapping.txt
+          if-no-files-found: error
+
   # --- NEW blocking gate: PRD-U contract freeze ---
   contract-freeze:
     name: contract-freeze (wire + adapter versions)
@@ -104,6 +265,8 @@ jobs:
       - wire-fuzz
       - website-check
       - parity-check
+      - wire-fixture-gate
+      - android-release-apk
       - contract-freeze
     runs-on: ubuntu-latest
     steps:
@@ -130,5 +293,7 @@ jobs:
           check wire-fuzz "${{ needs['wire-fuzz'].result }}"
           check website-check "${{ needs['website-check'].result }}"
           check parity-check "${{ needs['parity-check'].result }}"
+          check wire-fixture-gate "${{ needs['wire-fixture-gate'].result }}"
+          check android-release-apk "${{ needs['android-release-apk'].result }}"
           check contract-freeze "${{ needs['contract-freeze'].result }}"
           echo "release-gate: all component gates + contract-freeze PASS"
