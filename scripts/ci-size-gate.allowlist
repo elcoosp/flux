@@ -30,7 +30,6 @@ crates/flux-codegen-kotlin/src/backend_impl.rs
 crates/flux-codegen-swift/src/backend_impl.rs
 crates/flux-devserver/src/debug_bridge.rs
 crates/flux-devserver/src/dispatch.rs
-crates/flux-devserver/src/pipeline.rs
 crates/flux-devserver/src/server.rs
 crates/flux-devserver/src/server/session.rs
 crates/flux-devtools-ui/src/app.rs
@@ -44,6 +43,8 @@ crates/flux-differ/benches/diff.rs
 # [FLUX-088 slice 6] crates/flux-ir-serde/src/telemetry.rs split into
 # telemetry/{core,event,event_codec,frame,host_announce,debug_command,enriched,
 # enriched_codec,enrich}.rs modules; gate re-armed.
+# [FLUX-088 slice 7] crates/flux-devserver/src/pipeline.rs split into
+# pipeline/{compile,lower,dispatch,frames,queries,sources}.rs modules; gate re-armed.
 
 crates/flux-ir/src/lower/mod.rs
 crates/flux-lsp/src/lib.rs
