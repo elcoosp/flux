@@ -1,8 +1,5 @@
 package dev.flux.host.vm
 
-import dev.flux.host.vm.debug.TelemetryBridge
-import dev.flux.host.vm.debug.TelemetryEvent
-
 /**
  * The native Kotlin Flux bytecode VM, a faithful port of the Rust
  * `flux-vm-ref` oracle (FLUX-005) so the Android host agrees with the Swift and
@@ -16,6 +13,12 @@ import dev.flux.host.vm.debug.TelemetryEvent
  * The VM is the heart of the host-authoritative state model (ADR-0002): taps
  * are evaluated locally, producing signals that [SignalGraph] propagates to
  * native view mutations — no dev-server round trip per tap.
+ *
+ * FLUX-088 layout: this file keeps the public vocabulary and the entry points;
+ * the shared interpreter tail lives in `Interp.kt`, the opcode families in
+ * `Ops{Arith,Compare,Control,Memory,String,Capability}.kt`, and the per-step
+ * dispatch in `StepDispatch.kt` — the same module map as the oracle's
+ * `crates/flux-vm-ref/src/vm/`.
  */
 public object FluxBytecodeVM {
     /** Handler entry gas budget (Appendix E §E.3; mirrored into r15). */
@@ -201,124 +204,5 @@ public object FluxBytecodeVM {
         val regs = state.registers.copyOf()
         regs[0] = value
         return execTail(program, offsets, signals, state.resumeIndex, regs, state.gasRemaining, strings, capabilities, permissions)
-    }
-
-    /**
-     * Shared interpreter tail used by [run], [runResumable] and [resume] (ADR-0044).
-     *
-     * Runs from [startIndex] until `HALT` or `AWAIT`. The `AWAIT` opcode returns a
-     * [RunResult.Suspended] carrying the next program index. Mirrors [executeInstruction]
-     * exactly; the only suspension-specific branch is the `AWAIT` step result.
-     */
-    private fun execTail(
-        program: List<Instruction>,
-        offsets: List<UInt>,
-        signals: SignalStore,
-        startIndex: Int,
-        initialRegs: Array<FluxValue>,
-        initialGas: UInt,
-        strings: StringResolver,
-        capabilities: CapabilityRegistry,
-        permissions: PermissionChecker,
-    ): RunResult {
-        val regs = initialRegs.copyOf()
-        var gas: UInt = initialGas
-        val allocated = AllocationCounter(0L)
-        var ipIndex = startIndex
-
-        while (ipIndex < program.size) {
-            val instr = program[ipIndex]
-            if (instr.opcode == Opcode.HALT) break
-            if (gas == 0u) {
-                // Gas budget exhausted before the next instruction: a fault, mirroring
-                // the Rust `flux-vm-ref` oracle (`return Err(VmError::GasExhausted)`).
-                return RunResult.Fault(VmErrorKind.GAS_EXHAUSTED, instr.offset)
-            }
-            gas -= 1u
-            regs[15] = FluxValue.IntVal(gas.toLong())
-
-            val result =
-                try {
-                    executeInstruction(
-                        regs,
-                        instr,
-                        signals,
-                        offsets,
-                        ipIndex + 1,
-                        strings,
-                        capabilities,
-                        permissions,
-                        allocated,
-                    )
-                } catch (e: VmError) {
-                    // Faults are terminal failures, mirroring the Rust `flux-vm-ref`
-                    // oracle which returns `Err(VmError)`. Swallowing the fault as a
-                    // `Halt` (success) would disagree with the golden ISA vectors and
-                    // hide genuine opcode errors from the host.
-                    return RunResult.Fault(e.kind, e.offset)
-                }
-
-            ipIndex =
-                when (result) {
-                    is StepResult.JumpTo -> result.index
-                    StepResult.Proceed -> ipIndex + 1
-                    is StepResult.Suspend -> {
-                        return RunResult.Suspended(
-                            SuspendState(
-                                program = stateProgram(program),
-                                resumeIndex = result.resumeIndex,
-                                registers = regs.copyOf(),
-                                gasRemaining = gas,
-                                signals = signals.snapshot(),
-                                futureReg = result.futureReg,
-                            ),
-                        )
-                    }
-                }
-            if (TelemetryBridge.sink != null) {
-                TelemetryBridge.emit(
-                    TelemetryEvent.VmStep(
-                        bytecodeOffset = instr.offset,
-                        opcode = instr.opcode.byte.toUByte(),
-                        registers = regs.toList(),
-                        gasRemaining = gas,
-                    ),
-                )
-            }
-        }
-
-        return RunResult.Halt(VmOutcome(signals.snapshot(), regs, ENTRY_GAS - gas))
-    }
-
-    /** Re-serialises a decoded program back to its byte form for the suspend state. */
-    private fun stateProgram(program: List<Instruction>): ByteArray {
-        val out = ArrayList<Byte>(program.size * 4)
-        for (instr in program) {
-            out.add(instr.opcode.byte.toByte())
-            for (b in instr.operands) out.add(b)
-        }
-        return out.toByteArray()
-    }
-
-    /**
-     * Mutable per-dispatch allocation accumulator threaded through every
-     * instruction. `ALLOC_RECORD`/`ALLOC_LIST` add `field_count * 8`;
-     * `LIST_PUSH` adds `8`. When the running total crosses [MEMORY_CAP_BYTES]
-     * the mutator records `MEMORY_EXHAUSTED` so the caller can fault.
-     *
-     * @property allocated the running byte total for the current dispatch.
-     */
-    internal class AllocationCounter(
-        var allocated: Long,
-    ) {
-        /**
-         * Adds [bytes] to the running total, clamping at [MEMORY_CAP_BYTES] so
-         * the value never overflows the host `Long`. Returns `true` when the
-         * cap was exceeded (a `MEMORY_EXHAUSTED` fault).
-         */
-        public fun add(bytes: Long): Boolean {
-            allocated = (allocated + bytes).coerceAtMost(MEMORY_CAP_BYTES)
-            return allocated >= MEMORY_CAP_BYTES
-        }
     }
 }
