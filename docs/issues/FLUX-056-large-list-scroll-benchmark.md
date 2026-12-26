@@ -1,8 +1,7 @@
 ---
 id: FLUX-056
-status: partial
-blocked_by:
-  - PRD-M
+status: done   # verified 2026-12-26: the benchmark leg landed 2026-12-25 — benches/large_list_scroll.rs drives the real dev-loop seam (Pipeline → vm-ref dispatch → DispatchReport → Delta) at 1k/10k rows; tests/large_list_scroll_gate.rs gates it against Budgets::v1 LargeListScroll (100ms); CI runs both via scripts/run-perf-harness.sh steps 1b/1c (perf-harness.yml). Status line was stale at `partial`.
+blocked_by: []
 lane: LANE-H
 phase: "Phase 5"
 labels:
