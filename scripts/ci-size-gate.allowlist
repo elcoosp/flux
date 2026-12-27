@@ -79,8 +79,9 @@ crates/flux-differ/benches/diff.rs
 # gate re-armed.
 # [FLUX-088 slice 23] crates/flux-parser/src/lexer.rs split into
 # lexer/{cursor,scan,tests}.rs; gate re-armed.
-crates/flux-perf-harness/src/metric.rs
-
+# [FLUX-088 slice 24] crates/flux-perf-harness/src/metric.rs split into
+# metric/{latency,sample,scenario,kind,record}.rs + metric.rs façade; gate
+# re-armed.
 
 fuzz/examples/gen_corpus.rs
 runtimes/android/app/src/main/kotlin/dev/flux/app/ShadowTreeRenderer.kt
