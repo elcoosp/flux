@@ -1,6 +1,17 @@
 ---
 id: FLUX-088
-status: todo
+status: in_progress   # slices 1–14 landed 2026-12-25..27 (frame, bytecode, fmt/expr, view_tree,
+                      # adr48, telemetry, pipeline, FluxBytecodeVM.kt, ShadowTree.kt,
+                      # FrameDeserializer.kt, lower/mod.rs, FluxBytecodeVM.swift,
+                      # ShadowTreeReconciler.swift, FluxExecutor.kt); each removed its allowlist
+                      # entry and re-armed scripts/ci-size-gate.sh. Remaining: the other
+                      # `scripts/ci-size-gate.allowlist` entries (devtools-ui, codegen, lsp,
+                      # parity, lexer, executors, app shells). `backend.rs` is a documented
+                      # exemption (Backend trait needs API changes to split). The original
+                      # 11-file table below is fully split; the allowlist seed added files
+                      # beyond it. Note: the `source:` plan file FLUX_PRODUCTION_READINESS_PLAN.md
+                      # does not exist under that name — the live plan is
+                      # docs/roadmaps/flux-production-readiness-agent-fix-instructions.md (§1.4/§2.2/§2.3).
 lane: LANE-SPLIT
 phase: "Phase 2"
 blocked_by:
