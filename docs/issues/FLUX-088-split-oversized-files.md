@@ -1,17 +1,33 @@
 ---
 id: FLUX-088
-status: in_progress   # slices 1–14 landed 2026-12-25..27 (frame, bytecode, fmt/expr, view_tree,
-                      # adr48, telemetry, pipeline, FluxBytecodeVM.kt, ShadowTree.kt,
-                      # FrameDeserializer.kt, lower/mod.rs, FluxBytecodeVM.swift,
-                      # ShadowTreeReconciler.swift, FluxExecutor.kt); each removed its allowlist
-                      # entry and re-armed scripts/ci-size-gate.sh. Remaining: the other
-                      # `scripts/ci-size-gate.allowlist` entries (devtools-ui, codegen, lsp,
-                      # parity, lexer, executors, app shells). `backend.rs` is a documented
-                      # exemption (Backend trait needs API changes to split). The original
-                      # 11-file table below is fully split; the allowlist seed added files
-                      # beyond it. Note: the `source:` plan file FLUX_PRODUCTION_READINESS_PLAN.md
-                      # does not exist under that name — the live plan is
-                      # docs/roadmaps/flux-production-readiness-agent-fix-instructions.md (§1.4/§2.2/§2.3).
+status: in_progress   # slices 1–33 landed 2026-12-25..27 (status comment was stale at
+                      # "1–14"; slices 15–31 landed without updating it — re-inventoried
+                      # 2026-12-27 against scripts/ci-size-gate.allowlist, the per-slice
+                      # ledger). Landed: frame, bytecode, fmt/expr, view_tree, adr48,
+                      # telemetry, pipeline, devserver (debug_bridge/dispatch/server/session),
+                      # devtools-ui (state/reconstruct/component_tree/app/wire_client),
+                      # codegen (emitter/primitives/backend_impl ×2), perf-harness metric,
+                      # lsp, parity, lexer, cli build, differ bench, FluxBytecodeVM.kt,
+                      # ShadowTree.kt, FrameDeserializer.kt, lower/mod.rs, FluxBytecodeVM.swift,
+                      # ShadowTreeReconciler.swift, FluxExecutor.kt, and (slices 32/33)
+                      # vm/debug/Telemetry.kt + vm/CapabilityRegistry.kt on Android — each
+                      # removed its allowlist entry and re-armed scripts/ci-size-gate.sh.
+                      # Remaining ACTIVE allowlist entries: backend.rs (documented exemption —
+                      # Backend trait needs API changes to split), fuzz/examples/gen_corpus.rs
+                      # (workspace-excluded fuzz crate), the Android app shells
+                      # (ShadowTreeRenderer.kt, AndroidNativeCapabilityHost.kt) and the iOS
+                      # set (AdapterKit.swift, Debug/Telemetry.swift, FluxExecutor.swift,
+                      # FrameDeserializer.swift, IOSNativeCapabilityHost.swift; Swift legs
+                      # verified by CI, not locally). NEW finding (2026-12-27): four files
+                      # exceed 300 lines WITHOUT an allowlist entry —
+                      # crates/flux-devserver/src/debug_bridge/router.rs (313),
+                      # crates/flux-perf-harness/examples/ci_ondevice.rs (306),
+                      # crates/flux-perf-harness/src/adr48/recorded.rs (301),
+                      # runtimes/ios/Sources/FluxAppMain.swift (312) — split candidates,
+                      # not allowlist candidates. Note: the `source:` plan file
+                      # FLUX_PRODUCTION_READINESS_PLAN.md does not exist under that name —
+                      # the live plan is docs/roadmaps/flux-production-readiness-agent-fix-instructions.md
+                      # (§1.4/§2.2/§2.3).
 lane: LANE-SPLIT
 phase: "Phase 2"
 blocked_by:
