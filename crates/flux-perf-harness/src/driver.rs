@@ -51,7 +51,7 @@ impl FixtureTree {
             1
         } else {
             let bit_len = u64::BITS - node_count.leading_zeros();
-            let exact_power_of_two = node_count & (node_count - 1) == 0;
+            let exact_power_of_two = node_count.is_power_of_two();
             let ceil_log2 = bit_len - u32::from(exact_power_of_two);
             u16::try_from(ceil_log2).unwrap_or(u16::MAX)
         };
@@ -117,7 +117,7 @@ mod tests {
         );
         assert_eq!(rec.samples.len(), 12);
         assert_eq!(rec.tree_size, 50);
-        assert_eq!(rec.p50().map(|l| l.as_f64()), Some(2.0));
+        assert_eq!(rec.p50().map(LatencyMs::as_f64), Some(2.0));
     }
 
     #[test]
@@ -142,7 +142,7 @@ mod tests {
     }
 
     #[test]
-    #[should_panic]
+    #[should_panic(expected = "sample_count must be positive")]
     fn zero_samples_is_rejected() {
         let _ = HarnessDriver::new(FixtureTree::standard(), 0);
     }
