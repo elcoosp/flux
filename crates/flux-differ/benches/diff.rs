@@ -1,68 +1,49 @@
 //! Benchmark for `flux_differ::diff` (FLUX-014 acceptance: 50-node diff < 1 ms).
+//!
+//! # Module layout (FLUX-088, split of the former 321-line monolith)
+//!
+//! The benchmark harness (the four `bench_*` fns and the criterion group)
+//! lives here; the tree builders it measures against are in [`fixture`].
 
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
 use flux_differ::diff;
-use flux_ir::{ArenaBuilder, Node};
-use flux_syntax::{Child, ComponentId, Key, NodeId, NodeKind, PropIdx, Props, Span, Value};
 use std::hint::black_box;
 
-/// Builds a chain of `n` nodes so there is real structure to reconcile.
-fn chain(n: u32) -> flux_ir::IRArena {
-    let mut bld = ArenaBuilder::new();
-    let mut prev = NodeId::from(1u32);
-    for i in 1..=n {
-        let id = NodeId::from(i);
-        let is_leaf = i == n;
-        let child = if is_leaf {
-            vec![]
-        } else {
-            vec![Child::Node(NodeId::from(i + 1))]
-        };
-        bld.pack(Node {
-            id,
-            kind: if i == 1 {
-                NodeKind::Component
-            } else {
-                NodeKind::Primitive
-            },
-            component_id: ComponentId::from(1u32),
-            props: Props::from_fields(vec![(PropIdx::from(0u16), Value::Int(i64::from(i)))]),
-            children: child,
-            handlers: vec![],
-            span: Span::new(0, i * 10, i * 10 + 5),
-        });
-        prev = id;
-    }
-    let _ = prev;
-    bld.finish()
-}
+// A bench target's crate root resolves child modules relative to `benches/`,
+// not `benches/diff/` — the explicit path keeps the fixture in the
+// `diff/` subdirectory (no `mod.rs`, matching the FLUX-088 convention and the
+// `#[path]` idiom used by `flux-cli/src/doctor`).
+#[path = "diff/fixture.rs"]
+mod fixture;
+
+use fixture::{chain, spliced, wide, with_changed_leaf, with_spliced_append};
 
 fn bench_diff(c: &mut Criterion) {
     let mut group = c.benchmark_group("diff");
     for n in [1usize, 10, 50] {
         let old = chain(n as u32);
         // Mutate every node's prop to force a full Update pass.
-        let mut bld = ArenaBuilder::new();
+        let mut bld = flux_ir::ArenaBuilder::new();
         for i in 1..=n as u32 {
             bld.pack(flux_ir::Node {
-                id: NodeId::from(i),
+                id: flux_syntax::NodeId::from(i),
                 kind: if i == 1 {
-                    NodeKind::Component
+                    flux_syntax::NodeKind::Component
                 } else {
-                    NodeKind::Primitive
+                    flux_syntax::NodeKind::Primitive
                 },
-                component_id: ComponentId::from(1u32),
-                props: Props::from_fields(vec![(
-                    PropIdx::from(0u16),
-                    Value::Int(i64::from(i) + 1000),
+                component_id: flux_syntax::ComponentId::from(1u32),
+                props: flux_syntax::Props::from_fields(vec![(
+                    flux_syntax::PropIdx::from(0u16),
+                    flux_syntax::Value::Int(i64::from(i) + 1000),
                 )]),
                 children: if i == n as u32 {
                     vec![]
                 } else {
-                    vec![Child::Node(NodeId::from(i + 1))]
+                    vec![flux_syntax::Child::Node(flux_syntax::NodeId::from(i + 1))]
                 },
                 handlers: vec![],
-                span: Span::new(0, i * 10, i * 10 + 5),
+                span: flux_syntax::Span::new(0, i * 10, i * 10 + 5),
             });
         }
         let new = bld.finish();
@@ -90,75 +71,6 @@ fn bench_diff_identical_subtrees(c: &mut Criterion) {
     group.finish();
 }
 
-/// Builds a wide `n`-node tree (a `Column` with `n` sibling `Text` leaves) so a
-/// single-leaf prop edit stays O(changed), not O(tree) (LANE-H, §3.10).
-fn wide(n: u32) -> flux_ir::IRArena {
-    let mut bld = ArenaBuilder::new();
-    let root = NodeId::from(1u32);
-    bld.pack(Node {
-        id: root,
-        kind: NodeKind::Component,
-        component_id: ComponentId::from(1u32),
-        props: Props::from_fields(vec![]),
-        children: (1..=n).map(|i| Child::Node(NodeId::from(1 + i))).collect(),
-        handlers: vec![],
-        span: Span::new(0, 0, 4),
-    });
-    for i in 1..=n {
-        let id = NodeId::from(1 + i);
-        bld.pack(Node {
-            id,
-            kind: NodeKind::Primitive,
-            component_id: ComponentId::from(2u32),
-            props: Props::from_fields(vec![(PropIdx::from(0u16), Value::Int(i64::from(i)))]),
-            children: vec![],
-            handlers: vec![],
-            span: Span::new(0, i * 10, i * 10 + 5),
-        });
-    }
-    bld.finish()
-}
-
-/// Clones `base` but flips the prop of the final leaf (`1 + n`), modelling a
-/// single changed leaf in an otherwise-stable tree.
-fn with_changed_leaf(base: &flux_ir::IRArena, n: u32) -> flux_ir::IRArena {
-    let mut bld = ArenaBuilder::new();
-    // Preserve the root by re-packing it (ids are source-stable, so a plain
-    // re-pack reproduces every node; only the edited leaf differs).
-    let root = NodeId::from(1u32);
-    let rv = base.get(root).expect("root present");
-    bld.pack(Node {
-        id: root,
-        kind: rv.kind(),
-        component_id: rv.component_id(),
-        props: rv.props(),
-        children: (1..=n).map(|i| Child::Node(NodeId::from(1 + i))).collect(),
-        handlers: vec![],
-        span: rv.span(),
-    });
-    for i in 1..=n {
-        let id = NodeId::from(1 + i);
-        let v = base.get(id).expect("leaf present");
-        bld.pack(Node {
-            id,
-            kind: v.kind(),
-            component_id: v.component_id(),
-            props: if i == n {
-                Props::from_fields(vec![(
-                    PropIdx::from(0u16),
-                    Value::Int(i64::from(i) + 1_000_000),
-                )])
-            } else {
-                v.props()
-            },
-            children: vec![],
-            handlers: vec![],
-            span: v.span(),
-        });
-    }
-    bld.finish()
-}
-
 fn bench_diff_large(c: &mut Criterion) {
     // LANE-H T1: large-tree diff budget. The §3.10 50-node < 1 ms gate scales
     // *linearly* with the number of *changed* nodes (the dirty-subset reconcile
@@ -183,107 +95,6 @@ fn bench_diff_large(c: &mut Criterion) {
         });
     }
     group.finish();
-}
-
-/// Builds a wide `n`-node tree whose `n` leaves are a single `Child::Splice`
-/// (modelling a `ForEach` list), so a mid-list 500-item splice exercises the
-/// reattach-pairing cold path on a realistic dynamic list (FLUX-079).
-fn spliced(n: u32) -> flux_ir::IRArena {
-    let mut bld = ArenaBuilder::new();
-    let root = NodeId::from(1u32);
-    let items: Vec<(Key, NodeId)> = (1..=n)
-        .map(|i| (Key::from(u64::from(i)), NodeId::from(1 + i)))
-        .collect();
-    bld.pack(Node {
-        id: root,
-        kind: NodeKind::Component,
-        component_id: ComponentId::from(1u32),
-        props: Props::from_fields(vec![]),
-        children: vec![Child::Splice { items }],
-        handlers: vec![],
-        span: Span::new(0, 0, 4),
-    });
-    for i in 1..=n {
-        let id = NodeId::from(1 + i);
-        bld.pack(Node {
-            id,
-            kind: NodeKind::Primitive,
-            component_id: ComponentId::from(2u32),
-            props: Props::from_fields(vec![(PropIdx::from(0u16), Value::Int(i64::from(i)))]),
-            children: vec![],
-            handlers: vec![],
-            span: Span::new(0, i * 10, i * 10 + 5),
-        });
-    }
-    bld.finish()
-}
-
-/// Returns a copy of `base` whose splice drops the 500 items `[offset..offset+500)`
-/// and appends 500 fresh items at the tail — a large list splice, the workload
-/// FLUX-079's precompute targets. The surviving items keep their ids (so the
-/// reattach pairing must run), and the new tail items must each resolve their
-/// parent/index through the precomputed map.
-fn with_spliced_append(
-    base: &flux_ir::IRArena,
-    n: u32,
-    offset: u32,
-    count: u32,
-) -> flux_ir::IRArena {
-    let mut bld = ArenaBuilder::new();
-    let root = NodeId::from(1u32);
-    let kept: Vec<(Key, NodeId)> = (1..=n)
-        .filter(|i| !(*i > offset && *i <= offset + count))
-        .map(|i| (Key::from(u64::from(i)), NodeId::from(1 + i)))
-        .collect();
-    let appended: Vec<(Key, NodeId)> = (0..count)
-        .map(|k| {
-            let id = NodeId::from(1 + n + k);
-            (Key::from(u64::from(1 + n + k)), id)
-        })
-        .collect();
-    let mut items = kept;
-    items.extend(appended);
-    bld.pack(Node {
-        id: root,
-        kind: NodeKind::Component,
-        component_id: ComponentId::from(1u32),
-        props: Props::from_fields(vec![]),
-        children: vec![Child::Splice { items }],
-        handlers: vec![],
-        span: Span::new(0, 0, 4),
-    });
-    for i in 1..=n {
-        if i > offset && i <= offset + count {
-            continue;
-        }
-        let id = NodeId::from(1 + i);
-        let v = base.get(id).expect("leaf present");
-        bld.pack(Node {
-            id,
-            kind: v.kind(),
-            component_id: v.component_id(),
-            props: v.props(),
-            children: vec![],
-            handlers: vec![],
-            span: v.span(),
-        });
-    }
-    for k in 0..count {
-        let id = NodeId::from(1 + n + k);
-        bld.pack(Node {
-            id,
-            kind: NodeKind::Primitive,
-            component_id: ComponentId::from(2u32),
-            props: Props::from_fields(vec![(
-                PropIdx::from(0u16),
-                Value::Int(i64::from(1u32 + n + k)),
-            )]),
-            children: vec![],
-            handlers: vec![],
-            span: Span::new(0, 0, 4),
-        });
-    }
-    bld.finish()
 }
 
 fn bench_diff_list_splice(c: &mut Criterion) {
