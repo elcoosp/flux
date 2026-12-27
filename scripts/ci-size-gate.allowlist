@@ -16,7 +16,10 @@
 # actually touch (delta mode). Pre-existing occurrences are cleaned up via their
 # own issues, not this allowlist.
 
-crates/flux-cli/src/build.rs
+# [FLUX-088 slice 26] crates/flux-cli/src/build.rs split into build.rs
+# (driver: run/run_with + Pipeline compile stage) + build/{codegen,toolchain,
+# tests}.rs (emission + entry files, toolchain resolution + release gate,
+# moved unit tests); gate re-armed.
 # [FLUX-088 slice 15] crates/flux-devtools-ui/src/state.rs split into state.rs
 # (façade: VmState, DevToolsState struct + constructor, scrub/signal accessors)
 # + state/{host,session,pane,ingest,inspect,timeline,tests}.rs
@@ -49,8 +52,11 @@ crates/flux-codegen-core/src/backend.rs
 # server/{running,tests}.rs; gate re-armed.
 # [FLUX-088 slice 25] crates/flux-devserver/src/server/session.rs split into
 # session/{frames,handshake}.rs; gate re-armed.
+# [FLUX-088 slice 27] crates/flux-devtools-ui/src/time_travel/reconstruct.rs
+# split into reconstruct.rs (replay fold: reconstruct_state/apply_event) +
+# reconstruct/{frame,tests}.rs (ViewFrame model, moved unit tests); gate
+# re-armed.
 crates/flux-devtools-ui/src/app.rs
-crates/flux-devtools-ui/src/time_travel/reconstruct.rs
 crates/flux-devtools-ui/src/views/component_tree.rs
 crates/flux-devtools-ui/src/wire_client.rs
 crates/flux-differ/benches/diff.rs
