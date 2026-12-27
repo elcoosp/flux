@@ -24,8 +24,8 @@ pub mod gate;
 pub mod metric;
 
 pub use adr48::{
-    Adr48Decision, Adr48Error, Adr48ReportError, Adr48Verdict, REGRESSION_TOLERANCE,
-    adr48_decision, adr48_report,
+    Adr48Decision, Adr48Error, Adr48Legs, Adr48ReportError, Adr48Verdict, REGRESSION_TOLERANCE,
+    RecordedVerdict, RecordedVerdictError, adr48_decision, adr48_legs, adr48_report,
 };
 pub use driver::{FixtureTree, HarnessDriver, MeasureFn};
 pub use gate::{Budgets, GateVerdict, evaluate};
