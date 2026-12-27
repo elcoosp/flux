@@ -77,10 +77,17 @@ runtimes/android/host/src/main/kotlin/dev/flux/host/vm/debug/Telemetry.kt
 # into FrameDeserializer.kt (protocol constants + kind dispatch) +
 # FrameDeserializer{Init,Delta,Error,Patch,Handler,Node,Value}.kt per-frame-type
 # / leaf-reader modules; gate re-armed.
+# [FLUX-088 slice 12] runtimes/ios/.../FluxBytecodeVM.swift split into
+# FluxBytecodeVM.swift (facade + v1 loop) + VMProgramTypes.swift +
+# VMResume.swift (resumable tail) + VMDispatchTable.swift (Perf #9) +
+# VMStepDispatch.swift + Ops{Arith,Compare,Control,String,Memory}.swift +
+# VMCapability.swift + VMHelpers.swift; gate re-armed.
+# [FLUX-088 slice 13] runtimes/ios/.../ShadowTreeReconciler.swift split into
+# ShadowTreeReconciler.swift (state root) + Reconciler{Apply,Patch,Reconcile,
+# Dirty,ForEach,Router,Props}.swift per-responsibility extensions; gate
+# re-armed.
 runtimes/ios/FluxHost/Sources/FluxHost/AdapterKit.swift
 runtimes/ios/FluxHost/Sources/FluxHost/Debug/Telemetry.swift
-runtimes/ios/FluxHost/Sources/FluxHost/FluxBytecodeVM.swift
 runtimes/ios/FluxHost/Sources/FluxHost/FluxExecutor.swift
 runtimes/ios/FluxHost/Sources/FluxHost/FrameDeserializer.swift
-runtimes/ios/FluxHost/Sources/FluxHost/ShadowTreeReconciler.swift
 runtimes/ios/Sources/Host/IOSNativeCapabilityHost.swift
