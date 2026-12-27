@@ -1,6 +1,7 @@
 package dev.flux.host.shadow
 
 import dev.flux.host.FluxExecutor as HostExecutor
+import dev.flux.host.onNodeCreated
 import dev.flux.ui.FluxExecutor
 import dev.flux.host.wire.WireChild
 import dev.flux.host.wire.WireNode
