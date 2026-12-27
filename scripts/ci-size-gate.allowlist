@@ -25,17 +25,30 @@ crates/flux-cli/src/build.rs
 # (Backend trait: no safe split without API changes; backends override
 # prelude/list_type/spacer/emit_animate so extension-trait extraction is not viable)
 crates/flux-codegen-core/src/backend.rs
-crates/flux-codegen-core/src/emitter.rs
-crates/flux-codegen-core/src/native_gen.rs
-crates/flux-codegen-core/src/primitives.rs
+# [FLUX-088 slice 16] crates/flux-codegen-core/src/emitter.rs split into
+# emitter/{component,node,primitive,props,control_flow,indent}.rs modules;
+# gate re-armed.
+# [FLUX-088 slice 18] crates/flux-codegen-core/src/native_gen.rs unit tests
+# moved to native_gen/tests.rs; gate re-armed.
+# [FLUX-088 slice 17] crates/flux-codegen-core/src/primitives.rs split into
+# primitives/{tokens,registry/{core,layout,form,interaction},adapters}.rs
+# modules; gate re-armed.
 # [FLUX-088 slice 4] crates/flux-codegen-core/src/view_tree.rs split into
 # view_tree/{node,build,render}.rs modules; gate re-armed.
-crates/flux-codegen-kotlin/src/backend_impl.rs
-crates/flux-codegen-swift/src/backend_impl.rs
-crates/flux-devserver/src/debug_bridge.rs
-crates/flux-devserver/src/dispatch.rs
-crates/flux-devserver/src/server.rs
-crates/flux-devserver/src/server/session.rs
+# [FLUX-088 slice 19] crates/flux-codegen-kotlin/src/backend_impl.rs split into
+# backend_impl/{controls,navigation,component,syntax,tests}.rs (trait impl
+# delegates; E0119 forbids multiple impl blocks); gate re-armed.
+# [FLUX-088 slice 20] crates/flux-codegen-swift/src/backend_impl.rs split into
+# backend_impl/{controls,navigation,component,syntax,tests}.rs (trait impl
+# delegates; E0119 forbids multiple impl blocks); gate re-armed.
+# [FLUX-088 slice 25] crates/flux-devserver/src/debug_bridge.rs split into
+# debug_bridge/{router,tests}.rs; gate re-armed.
+# [FLUX-088 slice 25] crates/flux-devserver/src/dispatch.rs tests moved to
+# dispatch/tests.rs; gate re-armed.
+# [FLUX-088 slice 25] crates/flux-devserver/src/server.rs split into
+# server/{running,tests}.rs; gate re-armed.
+# [FLUX-088 slice 25] crates/flux-devserver/src/server/session.rs split into
+# session/{frames,handshake}.rs; gate re-armed.
 crates/flux-devtools-ui/src/app.rs
 crates/flux-devtools-ui/src/time_travel/reconstruct.rs
 crates/flux-devtools-ui/src/views/component_tree.rs
@@ -53,14 +66,19 @@ crates/flux-differ/benches/diff.rs
 # (facade: module map, LoweredIr, lower entry points, Lowerer state) +
 # {intern,component,expr,call,value,props,tests}.rs per-responsibility
 # impl blocks; gate re-armed.
-crates/flux-lsp/src/lib.rs
-crates/flux-parity/src/persistence.rs
-crates/flux-parity/src/trace.rs
-crates/flux-parity/src/trace/json.rs
+# [FLUX-088 slice 24] crates/flux-lsp/src/lib.rs split into
+# diagnostics.rs + server.rs + tests.rs; gate re-armed.
+# [FLUX-088 slice 22] crates/flux-parity/src/persistence.rs tests moved to
+# persistence/tests.rs; gate re-armed.
+# [FLUX-088 slice 22] crates/flux-parity/src/trace.rs tests moved to
+# trace/tests.rs; gate re-armed.
+# [FLUX-088 slice 22] crates/flux-parity/src/trace/json.rs split into
+# json/{parser,string,tests}.rs; gate re-armed.
 # [FLUX-088 slice 3] crates/flux-parser/src/fmt/expr.rs split into
 # fmt/expr/{operator,literal,access,pattern,block,call,control}.rs modules;
 # gate re-armed.
-crates/flux-parser/src/lexer.rs
+# [FLUX-088 slice 23] crates/flux-parser/src/lexer.rs split into
+# lexer/{cursor,scan,tests}.rs; gate re-armed.
 crates/flux-perf-harness/src/metric.rs
 
 
