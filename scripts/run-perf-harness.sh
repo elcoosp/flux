@@ -128,7 +128,17 @@ if [[ "$ANDROID_EXPECTED" == "true" && "${ANDROID_COUNT:-0}" -eq 0 ]]; then
 fi
 if [[ "$IOS_COUNT" -ge 1 ]]; then
   echo "-- ADR-0048 Phase-2 decision gate (FLUX-065: ios-imperative-dev vs ios-declarative-dev) --"
-  cargo run -q -p flux-perf-harness --example ci_ondevice -- --adr48-decision "$RECORDS_FILE"
+  # FLUX-065 closure: when the two physical-device legs are present, the
+  # port-or-ratify verdict is persisted next to the checkout (ADR-0048 §Decision
+  # Phase 2: "Record the numbers either way") as a RecordedVerdict artifact —
+  # the decision plus its numbers plus the legs they came from, re-verifiable
+  # fail-closed via `ci_ondevice --verify-verdict`. The repo-root path keeps the
+  # artifact workspace-relative so CI can upload it (the generated file is
+  # gitignored; the ADR-0048 closure cites it rather than a log line).
+  VERDICT_FILE="$PWD/adr48-verdict.json"
+  cargo run -q -p flux-perf-harness --example ci_ondevice -- \
+    --adr48-decision --write-verdict "$VERDICT_FILE" "$RECORDS_FILE"
+  echo "  ADR-0048 verdict artifact: $VERDICT_FILE (verify: ci_ondevice --verify-verdict $VERDICT_FILE)"
 else
   echo "  ADR-0048 decision not evaluable: no iOS records collected (the tier tests skip by"
   echo "  design on a simulator — a physical-device run is required to emit the legs; see FLUX-065)"
