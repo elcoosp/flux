@@ -28,8 +28,21 @@ pub enum Adr48ReportError {
     Decision(#[from] Adr48Error),
 }
 
-/// Locates the two ADR-0048 legs inside a collected record file and runs
-/// [`adr48_decision`] over them.
+/// The two ADR-0048 legs located inside a collection, borrowed from it.
+///
+/// Produced by [`adr48_legs`]; consumed by [`adr48_decision`] and by the
+/// recorded-verdict artifact (FLUX-065), which embeds both legs.
+#[derive(Clone, Copy, Debug)]
+pub struct Adr48Legs<'a> {
+    /// The `ios-imperative-dev` baseline record.
+    pub imperative: &'a MetricRecord,
+    /// The `ios-declarative-dev` spike record.
+    pub declarative: &'a MetricRecord,
+}
+
+/// Locates the two ADR-0048 legs inside a collected record file without
+/// evaluating the decision — the scan callers share when they need the legs
+/// themselves (e.g. building a [`crate::adr48::recorded::RecordedVerdict`]).
 ///
 /// A CI record file mixes the Android record, the FLUX-056 scroll records and
 /// the two iOS legs; a partial collection (one leg, not the other) fails
@@ -38,9 +51,8 @@ pub enum Adr48ReportError {
 ///
 /// # Errors
 /// [`Adr48ReportError::MissingLegs`] naming every absent leg, or
-/// [`Adr48ReportError::DuplicateLeg`] when a leg appears more than once, or
-/// the underlying [`Adr48Error`] from the comparison.
-pub fn adr48_report(records: &[MetricRecord]) -> Result<Adr48Verdict, Adr48ReportError> {
+/// [`Adr48ReportError::DuplicateLeg`] when a leg appears more than once.
+pub fn adr48_legs(records: &[MetricRecord]) -> Result<Adr48Legs<'_>, Adr48ReportError> {
     let mut imperative: Option<&MetricRecord> = None;
     let mut declarative: Option<&MetricRecord> = None;
     for record in records {
@@ -75,7 +87,27 @@ pub fn adr48_report(records: &[MetricRecord]) -> Result<Adr48Verdict, Adr48Repor
     // Both legs were located exactly once (`missing` is empty), so the match's
     // second arm only fires with the legs it names.
     match (imperative, declarative) {
-        (Some(base), Some(spike)) => adr48_decision(base, spike).map_err(From::from),
+        (Some(imperative), Some(declarative)) => Ok(Adr48Legs {
+            imperative,
+            declarative,
+        }),
         (_, _) => Err(Adr48ReportError::MissingLegs(missing)),
     }
+}
+
+/// Locates the two ADR-0048 legs inside a collected record file and runs
+/// [`adr48_decision`] over them.
+///
+/// A CI record file mixes the Android record, the FLUX-056 scroll records and
+/// the two iOS legs; a partial collection (one leg, not the other) fails
+/// closed ([`Adr48ReportError::MissingLegs`]) instead of silently reading as
+/// "decision recorded".
+///
+/// # Errors
+/// [`Adr48ReportError::MissingLegs`] naming every absent leg, or
+/// [`Adr48ReportError::DuplicateLeg`] when a leg appears more than once, or
+/// the underlying [`Adr48Error`] from the comparison.
+pub fn adr48_report(records: &[MetricRecord]) -> Result<Adr48Verdict, Adr48ReportError> {
+    let legs = adr48_legs(records)?;
+    adr48_decision(legs.imperative, legs.declarative).map_err(Adr48ReportError::Decision)
 }
