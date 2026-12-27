@@ -35,8 +35,8 @@ fn main() {
         record.scenario,
         record.kind,
         record.samples.len(),
-        record.p50().map(|l| l.as_f64()),
-        record.p95().map(|l| l.as_f64()),
+        record.p50().map(LatencyMs::as_f64),
+        record.p95().map(LatencyMs::as_f64),
         verdict,
     );
 
