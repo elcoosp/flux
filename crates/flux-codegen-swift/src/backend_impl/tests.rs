@@ -1,0 +1,64 @@
+//! Backend unit tests, moved verbatim from the monolith (FLUX-088).
+
+use crate::backend_impl::Swift;
+use flux_codegen_core::Backend;
+
+#[test]
+fn sync_handler_stays_plain_closure() {
+    let out = <Swift as Backend>::button_open("Button", "taps = (taps + 1)");
+    assert!(out.contains("Button(action: { taps = (taps + 1) })"));
+    assert!(!out.contains("Task "), "sync handler must not be wrapped");
+}
+
+#[test]
+fn async_handler_wrapped_in_task() {
+    // FLUX-064: an `await`ing handler is wrapped in `Task { }` so the
+    // release path can suspend.
+    let out = <Swift as Backend>::button_open("Button", "await Auth.login(\"u\")");
+    assert!(
+        out.contains("Button(action: { Task { await Auth.login(\"u\") } })"),
+        "async handler not wrapped in Task: {out}"
+    );
+}
+
+#[test]
+fn swift_escapes_quotes() {
+    // T-401: `Text("say \"hi\"")` — inner quotes must become Swift `\"`.
+    let escaped = <Swift as Backend>::escape_text("say \"hi\"");
+    assert_eq!(escaped, r#"say \"hi\""#);
+}
+
+#[test]
+fn swift_injection_cannot_terminate_literal() {
+    // A string containing `\"){ ... }` must not close the Swift literal early.
+    let payload = "\"){ evil() }";
+    let escaped = <Swift as Backend>::escape_text(payload);
+    assert!(
+        escaped.contains(r#"\""#),
+        "Swift must escape `\"`: got {escaped}"
+    );
+    let inner = escaped;
+    assert_no_bare_quote(&inner);
+}
+
+/// Asserts that `body` contains no unescaped `"`. A `"` is "escaped" only
+/// when it immediately follows an odd number of backslashes.
+fn assert_no_bare_quote(body: &str) {
+    let bytes = body.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'"' {
+            let mut backslashes = 0;
+            let mut j = i;
+            while j > 0 && bytes[j - 1] == b'\\' {
+                backslashes += 1;
+                j -= 1;
+            }
+            assert!(
+                backslashes % 2 == 1,
+                "unescaped bare `\"` in string body: {body}"
+            );
+        }
+        i += 1;
+    }
+}
