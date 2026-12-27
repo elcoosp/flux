@@ -61,3 +61,9 @@ adr48-verdict.json
 # Delivery metadata (ship tool)
 ship.toml
 .github/pr-body.md
+
+# Rust module directory (FLUX-088 slice 26): `build.rs` split into `build/`
+# single-responsibility submodules. The Xcode/Gradle `build/` output patterns
+# above would otherwise hide these tracked sources from git entirely.
+!crates/flux-cli/src/build/
+!crates/flux-cli/src/build/**
