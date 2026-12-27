@@ -3,7 +3,7 @@
 //! Plan row: `docs/roadmaps/flux-roadmap-to-1.0.md` §2 "0.1 Close the iOS
 //! convergence question (blocking)" — *"Make the call, write the ADR
 //! conclusion, and either port `FluxUIKit` … or formally ratify the imperative
-//! UIKit tier as permanent."* ADR-0048 §Decision, Phase 2 (gate) words the
+//! `UIKit` tier as permanent."* `ADR-0048` §Decision, Phase 2 (gate) words the
 //! acceptance criterion this test file pins:
 //!
 //! > **Phase 2 (gate).** Proceed with the full port **only if** the spike
