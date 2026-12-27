@@ -18,14 +18,21 @@
 //!
 //! Split into single-responsibility modules (FLUX-088 slice 5): [`report`]
 //! carries the collection-level scan (locating the two legs in a mixed record
-//! file) on top of the two-leg decision this module evaluates.
+//! file) on top of the two-leg decision this module evaluates, and
+//! [`recorded`] carries the persisted verdict artifact (FLUX-065: "Record the
+//! numbers either way" — the decision, its numbers, and the legs they came
+//! from, written and later re-verified fail-closed).
 
-pub use report::{Adr48ReportError, adr48_report};
+pub mod recorded;
+
+pub use recorded::{RECORDED_VERDICT_SCHEMA_VERSION, RecordedVerdict, RecordedVerdictError};
+pub use report::{Adr48Legs, Adr48ReportError, adr48_legs, adr48_report};
 
 mod report;
 
 use std::fmt;
 
+use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::gate::{Budgets, GateVerdict, evaluate};
@@ -47,7 +54,11 @@ pub(crate) const DECLARATIVE_LEG: &str = "ios-declarative-dev";
 /// Both variants close the convergence question: proceeding starts the full
 /// `SwiftUI` port; ratifying amends AGENTS.md §0.2 to permit a platform-specific
 /// imperative tier on iOS (ADR-0048: "the doctrine yields to the measurement").
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+///
+/// The serde form is the same kebab-case tag [`Adr48Decision::tag`] renders,
+/// so the recorded verdict artifact and the CI log line share one vocabulary.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum Adr48Decision {
     /// The spike held the §3.10 < 3 ms budget and did not regress the
     /// imperative baseline beyond [`REGRESSION_TOLERANCE`] — proceed with the
