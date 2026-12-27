@@ -1,25 +1,36 @@
 //! Component tree view (spec §5.3): the shadow-tree node hierarchy.
+//!
+//! # Module layout (FLUX-088, split of the former 462-line monolith)
+//!
+//! This file is the view façade — the [`ComponentTreeView`] entity, its
+//! interaction handlers (`toggle` / `focus_search` / `toggle_all`), the pane
+//! renderer and the gpui [`Render`] impl — and the per-responsibility modules
+//! keep the split invisible to every consumer:
+//!
+//! - [`tree`] — the reconstructed [`TreeNode`] model: parent-link resolution
+//!   over the flat `view_frames` snapshot plus the live search filter.
+//! - [`rows`] — one tree row and the recursive row renderer.
+//! - [`tests`] — the view's unit tests.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, ClickEvent, Context, ElementId, Entity, Focusable, InteractiveElement, IntoElement,
-    Render, Window, prelude::*, px,
+    AnyElement, ClickEvent, Context, Entity, Focusable, IntoElement, Render, Window, prelude::*, px,
 };
 use gpui_component::ActiveTheme as _;
+use gpui_component::button::Button;
 use gpui_component::input::{Input, InputEvent, InputState};
 
-use crate::row::{empty_row, into_any, kv_row, rows_column};
+use crate::row::{empty_row, into_any, rows_column};
 use crate::state::DevToolsState;
-use crate::time_travel::ViewFrame;
-use gpui_component::button::Button;
 
-/// A node in the reconstructed component tree (parent links resolved).
-struct TreeNode {
-    frame: ViewFrame,
-    children: Vec<TreeNode>,
-}
+mod rows;
+#[cfg(test)]
+mod tests;
+mod tree;
+
+use tree::TreeNode;
 
 /// Renders the live component tree as an indented, collapsible hierarchy
 /// (depth → left padding; a chevron marks each branch). Clicking a branch row
@@ -129,132 +140,6 @@ impl ComponentTreeView {
         cx.notify();
     }
 
-    /// Reconstructs the nested tree from the flat `view_frames` (parent links).
-    fn tree(&self) -> Vec<TreeNode> {
-        let live = self.state.live_snapshot();
-        let frames = &live.view_frames;
-        let mut children: HashMap<u32, Vec<ViewFrame>> = HashMap::new();
-        let mut ids = Vec::new();
-        for vf in frames {
-            ids.push(vf.node_id);
-            children.entry(vf.parent_id).or_default().push(vf.clone());
-        }
-        let known: HashSet<u32> = ids.iter().copied().collect();
-        // A node is a root if its parent is the synthetic root (0) or a node that
-        // was never reported (phantom parent — e.g. the host's top container).
-        let roots: Vec<ViewFrame> = frames
-            .iter()
-            .filter(|vf| vf.parent_id == 0 || !known.contains(&vf.parent_id))
-            .cloned()
-            .collect();
-        fn build(vf: &ViewFrame, children: &HashMap<u32, Vec<ViewFrame>>) -> TreeNode {
-            let kids = children
-                .get(&vf.node_id)
-                .map(|v| v.iter().map(|c| build(c, children)).collect::<Vec<_>>())
-                .unwrap_or_default();
-            TreeNode {
-                frame: vf.clone(),
-                children: kids,
-            }
-        }
-        let built: Vec<TreeNode> = roots.iter().map(|r| build(r, &children)).collect();
-        if self.query.is_empty() {
-            return built;
-        }
-        // Filter: keep a node if its name matches, or any descendant matches.
-        let q = self.query.to_lowercase();
-        fn matches(node: &TreeNode, q: &str) -> bool {
-            let name_match = node
-                .frame
-                .component_name
-                .as_deref()
-                .map(|n| n.to_lowercase().contains(q))
-                .unwrap_or(false);
-            let child_match = node.children.iter().any(|c| matches(c, q));
-            name_match || child_match
-        }
-        fn prune(nodes: &[TreeNode], q: &str) -> Vec<TreeNode> {
-            nodes
-                .iter()
-                .filter(|n| matches(n, q))
-                .map(|n| TreeNode {
-                    frame: n.frame.clone(),
-                    children: prune(&n.children, q),
-                })
-                .collect()
-        }
-        prune(&built, &q)
-    }
-
-    /// A single tree row. Branches (`has_children`) get a `▾`/`▸` chevron that
-    /// flips with the collapsed state; leaves get a `•`. Clicking a branch row
-    /// (closure captures the node id + this entity) toggles its children. Hover
-    /// tints the row with the theme's `muted` color.
-    fn row(
-        &self,
-        node: &TreeNode,
-        depth: usize,
-        this: Entity<Self>,
-        cx: &Context<'_, Self>,
-    ) -> AnyElement {
-        let has_children = !node.children.is_empty();
-        let is_collapsed = self.collapsed.contains(&node.frame.node_id);
-        let chevron = if !has_children {
-            "•"
-        } else if is_collapsed {
-            "▸"
-        } else {
-            "▾"
-        };
-        // Arc<str>::as_deref() yields Option<&str> with no clone; the format!
-        // below accepts &str directly.
-        let name = node.frame.component_name.as_deref().unwrap_or("(unnamed)");
-        let geo = match &node.frame.frame {
-            Some(rect) => format!(" [{:.2}×{:.2}]", rect.width, rect.height,),
-            None => " [pending]".to_string(),
-        };
-        let key = format!(
-            "{}{} {}{}  #{}",
-            "  ".repeat(depth),
-            chevron,
-            name,
-            geo,
-            node.frame.node_id,
-        );
-        let node_id = node.frame.node_id;
-        let row = kv_row(key, "").id(ElementId::from(format!("ctrow-{node_id}")));
-        let mut row = row;
-        if has_children {
-            // Give the row a stable element id so it becomes a `Stateful<Div>`,
-            // which implements `StatefulInteractiveElement` and thus has a
-            // working `.on_click(...)`. (Calling `Div::interactivity().on_click`
-            // discards the listener and never fires — the `Button` component
-            // uses this `Stateful` pattern, which is what actually works.)
-            row = row.on_click(move |_event: &ClickEvent, _window, cx| {
-                this.update(cx, |this, cx| this.toggle(node_id, cx));
-            });
-        }
-        let hover_bg = cx.theme().muted;
-        into_any(row.hover(|s| s.bg(hover_bg)))
-    }
-
-    fn render_tree(
-        &self,
-        nodes: &[TreeNode],
-        depth: usize,
-        this: Entity<Self>,
-        cx: &Context<'_, Self>,
-        out: &mut Vec<AnyElement>,
-    ) {
-        for n in nodes {
-            out.push(self.row(n, depth, this.clone(), cx));
-            let is_collapsed = self.collapsed.contains(&n.frame.node_id);
-            if !n.children.is_empty() && !is_collapsed {
-                self.render_tree(&n.children, depth + 1, this.clone(), cx, out);
-            }
-        }
-    }
-
     /// Renders the view as a standalone pane.
     pub fn render_pane(
         &mut self,
@@ -352,111 +237,5 @@ impl ComponentTreeView {
 impl Render for ComponentTreeView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         self.render_pane(window, cx.entity(), cx)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::state::DevToolsState;
-    use flux_ir_serde::Rect;
-
-    fn frame(node_id: u32, parent_id: u32) -> ViewFrame {
-        ViewFrame {
-            node_id,
-            parent_id,
-            frame: Some(Rect {
-                x: 0.0,
-                y: 0.0,
-                width: 10.0,
-                height: 20.0,
-            }),
-            component_name: Some(std::sync::Arc::from("Column")),
-        }
-    }
-
-    fn frame_named(node_id: u32, parent_id: u32, name: &str) -> ViewFrame {
-        let mut f = frame(node_id, parent_id);
-        f.component_name = Some(std::sync::Arc::from(name));
-        f
-    }
-
-    #[test]
-    fn tree_renders_rows_for_populated_view_frames() {
-        let state = DevToolsState::new();
-        // root (1) -> child (2) -> grandchild (3)
-        state.push_view_frame(frame(1, 0));
-        state.push_view_frame(frame(2, 1));
-        state.push_view_frame(frame(3, 2));
-
-        let view = ComponentTreeView::new(std::sync::Arc::new(state));
-        let tree = view.tree();
-        // 1 root, with 1 child, with 1 grandchild.
-        assert_eq!(tree.len(), 1);
-        assert_eq!(tree[0].children.len(), 1);
-        assert_eq!(tree[0].children[0].children.len(), 1);
-
-        // The component name must be carried through reconstruction so the tree
-        // reads as `Column` (not a bare node id).
-        assert_eq!(tree[0].frame.component_name.as_deref(), Some("Column"));
-    }
-
-    #[test]
-    fn search_query_filters_by_component_name() {
-        let state = DevToolsState::new();
-        // root Column (1) -> Button (2) -> Text (3); plus a sibling Image (4).
-        state.push_view_frame(frame_named(1, 0, "Column"));
-        state.push_view_frame(frame_named(2, 1, "Button"));
-        state.push_view_frame(frame_named(3, 2, "Text"));
-        state.push_view_frame(frame_named(4, 1, "Image"));
-        let mut view = ComponentTreeView::new(std::sync::Arc::new(state));
-
-        // No query: full tree present.
-        assert_eq!(view.tree().len(), 1);
-        assert_eq!(view.tree()[0].children.len(), 2);
-
-        // Match "button": the Column root stays (has a matching descendant) and
-        // the Button branch is kept; the Image sibling is pruned.
-        view.query = "button".to_string();
-        let filtered = view.tree();
-        assert_eq!(filtered.len(), 1);
-        let children = &filtered[0].children;
-        assert_eq!(children.len(), 1);
-        assert_eq!(children[0].frame.component_name.as_deref(), Some("Button"));
-
-        // Match "image": Column root kept, only the Image branch remains.
-        view.query = "image".to_string();
-        let filtered = view.tree();
-        assert_eq!(filtered[0].children.len(), 1);
-        assert_eq!(
-            filtered[0].children[0].frame.component_name.as_deref(),
-            Some("Image")
-        );
-
-        // Match with no descendant hit prunes everything under the root.
-        view.query = "zzz".to_string();
-        assert!(view.tree().is_empty());
-    }
-
-    #[test]
-    fn collapse_set_toggles_visibility_contract() {
-        let state = DevToolsState::new();
-        state.push_view_frame(frame(1, 0));
-        state.push_view_frame(frame(2, 1));
-        let mut view = ComponentTreeView::new(std::sync::Arc::new(state));
-
-        // Nothing collapsed initially: the root's child is rendered (depth 1).
-        assert!(!view.collapsed.contains(&1));
-        assert_eq!(view.tree()[0].children.len(), 1);
-
-        // Collapsing the root hides its subtree: the visibility check in
-        // `render_tree` skips children while the branch id is in `collapsed`.
-        view.collapsed.insert(1);
-        assert!(view.collapsed.contains(&1));
-
-        // Re-expanding restores visibility.
-        view.collapsed.remove(&1);
-        assert!(!view.collapsed.contains(&1));
-        assert_eq!(view.tree()[0].children.len(), 1);
     }
 }
