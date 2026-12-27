@@ -17,6 +17,15 @@
 //! fails closed. This is what makes the call machine-evaluable from CI
 //! artifacts instead of hand-comparing uploaded JSON files.
 //!
+//! `--write-verdict <path>` persists that verdict as a recorded artifact
+//! ([`RecordedVerdict`]): the decision, its numbers, and both legs embedded,
+//! so the ADR-0048 closure (ADR text + AGENTS.md §0.2) can cite a file rather
+//! than a hand-copied log line — ADR-0048 §Decision Phase 2: "Record the
+//! numbers either way". `--verify-verdict <path>` is the fail-closed replay:
+//! it re-evaluates the gate over the artifact's embedded legs and exits
+//! non-zero if the recorded decision or any recorded number no longer follows
+//! from them (the RED-ON-REVERT doctrine applied to the decision itself).
+//!
 //! This is what makes the per-tier numbers *verified*, not asserted: the numbers
 //! come from the real reconcilers (timing `reconcileDirty` on the JVM host and on
 //! a booted iOS simulator), and the hard budget gate runs here in CI.
@@ -24,11 +33,10 @@
 use std::fs;
 use std::process::ExitCode;
 
-use flux_perf_harness::{
-    adr48::adr48_report,
-    gate::{Budgets, evaluate},
-    metric::MetricRecord,
-};
+use flux_perf_harness::adr48::adr48_report;
+use flux_perf_harness::adr48::recorded::RecordedVerdict;
+use flux_perf_harness::gate::{Budgets, evaluate};
+use flux_perf_harness::metric::{LatencyMs, MetricRecord};
 
 /// Reads `MetricRecord` JSON from `path`. Accepts either a single JSON array of
 /// records or newline-delimited JSON objects (one per line, as the host tests
@@ -106,8 +114,8 @@ fn gate_records(records: &[MetricRecord], budgets: &Budgets) -> bool {
             rec.kind,
             rec.tree_size,
             rec.samples.len(),
-            rec.p50().map(|l| l.as_f64()),
-            rec.p95().map(|l| l.as_f64()),
+            rec.p50().map(LatencyMs::as_f64),
+            rec.p95().map(LatencyMs::as_f64),
             if verdict.passed { "PASS" } else { "FAIL" },
         );
         if !verdict.passed {
@@ -139,17 +147,122 @@ fn run_adr48_decision(records: &[MetricRecord]) -> bool {
     }
 }
 
+/// Builds the recorded verdict from `records` and writes it to `path`
+/// (FLUX-065: ADR-0048 "Record the numbers either way"). Returns `false` when
+/// the evaluation or the write fails.
+fn write_adr48_verdict(records: &[MetricRecord], path: &str) -> bool {
+    match RecordedVerdict::evaluate(records) {
+        Ok(recorded) => {
+            println!("{recorded}");
+            match recorded.to_json() {
+                Ok(json) => match fs::write(path, json + "\n") {
+                    Ok(()) => {
+                        println!("  ADR48_VERDICT_WRITTEN {path}");
+                        true
+                    }
+                    Err(e) => {
+                        eprintln!("  ADR-0048 verdict write FAILED: {path}: {e}");
+                        false
+                    }
+                },
+                Err(e) => {
+                    eprintln!("  ADR-0048 verdict serialization FAILED: {e}");
+                    false
+                }
+            }
+        }
+        Err(e) => {
+            eprintln!("  ADR-0048 verdict recording FAILED: {e}");
+            false
+        }
+    }
+}
+
+/// Fail-closed replay of a recorded verdict (FLUX-065): re-evaluates the gate
+/// over the artifact's embedded legs and exits non-zero on any drift. Returns
+/// `false` when the artifact is unreadable, malformed, or fails verification.
+fn verify_adr48_verdict(path: &str) -> bool {
+    let raw = match fs::read_to_string(path) {
+        Ok(raw) => raw,
+        Err(e) => {
+            eprintln!("  ADR-0048 verdict verify FAILED: reading {path}: {e}");
+            return false;
+        }
+    };
+    match RecordedVerdict::from_json(raw.trim()) {
+        Ok(recorded) => match recorded.verify() {
+            Ok(()) => {
+                println!("{recorded}");
+                println!(
+                    "  ADR48_VERDICT_VERIFIED {path} {}",
+                    recorded.decision.tag()
+                );
+                true
+            }
+            Err(e) => {
+                eprintln!("  ADR-0048 verdict verify FAILED: {path}: {e}");
+                false
+            }
+        },
+        Err(e) => {
+            eprintln!("  ADR-0048 verdict parse FAILED: {path}: {e}");
+            false
+        }
+    }
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().collect();
     let adr48 = args.iter().any(|a| a == "--adr48-decision");
-    let files: Vec<&String> = args
-        .iter()
-        .skip(1)
-        .filter(|a| !a.starts_with("--"))
-        .collect();
+    let mut write_verdict: Option<&String> = None;
+    let mut verify_verdict: Option<&String> = None;
+    let mut files: Vec<&String> = Vec::new();
+    // Single pass: value-taking flags consume the next argv element, so a
+    // verdict path can never leak into the positional record-file list.
+    let mut i = 1; // skip argv[0]
+    while i < args.len() {
+        let a = &args[i];
+        if a == "--adr48-decision" {
+            // Flag with no value.
+        } else if a == "--write-verdict" {
+            i += 1;
+            let Some(v) = args.get(i) else {
+                eprintln!("--write-verdict requires a path argument");
+                return ExitCode::FAILURE;
+            };
+            write_verdict = Some(v);
+        } else if a == "--verify-verdict" {
+            i += 1;
+            let Some(v) = args.get(i) else {
+                eprintln!("--verify-verdict requires a path argument");
+                return ExitCode::FAILURE;
+            };
+            verify_verdict = Some(v);
+        } else {
+            files.push(a);
+        }
+        i += 1;
+    }
+    if write_verdict.is_some() && verify_verdict.is_some() {
+        eprintln!("--write-verdict and --verify-verdict are mutually exclusive");
+        return ExitCode::FAILURE;
+    }
+
+    if let Some(path) = verify_verdict {
+        // The replay mode consumes only the artifact: the embedded legs ARE
+        // the records, so no collection file is required.
+        return if verify_adr48_verdict(path) {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::FAILURE
+        };
+    }
 
     if files.is_empty() {
-        eprintln!("usage: ci_ondevice [--adr48-decision] <record.json> [<record2.json> ...]");
+        eprintln!(
+            "usage: ci_ondevice [--adr48-decision] [--write-verdict <path>] \
+             [--verify-verdict <artifact>] <record.json> [<record2.json> ...]"
+        );
         eprintln!("  each file holds MetricRecord JSON (array or newline-delimited).");
         return ExitCode::FAILURE;
     }
@@ -170,8 +283,13 @@ fn main() -> ExitCode {
     if !gate_records(&records, &budgets) {
         any_failed = true;
     }
-    if adr48 && !run_adr48_decision(&records) {
+    if (adr48 || write_verdict.is_some()) && !run_adr48_decision(&records) {
         any_failed = true;
+    }
+    if let Some(path) = write_verdict {
+        if !write_adr48_verdict(&records, path) {
+            any_failed = true;
+        }
     }
 
     if records.is_empty() {
