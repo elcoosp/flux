@@ -94,3 +94,14 @@ jobs:
         with:
           name: flux-perf-metric-record-ios
           path: perf-metric-record-ios.json
+      - name: Upload ADR-0048 verdict artifact (physical-device legs only)
+        # FLUX-065: run-perf-harness.sh writes adr48-verdict.json (the recorded
+        # port-or-ratify verdict with both legs embedded) only when the two iOS
+        # legs were collected — a physical-device run. The simulator job skips
+        # the legs by design, so the artifact may not exist here; hashFiles
+        # keeps the step a no-op rather than failing the gate.
+        if: always() && hashFiles('**/adr48-verdict.json') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: adr48-verdict
+          path: adr48-verdict.json
