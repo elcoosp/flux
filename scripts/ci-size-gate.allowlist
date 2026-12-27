@@ -110,11 +110,18 @@ runtimes/android/app/src/main/kotlin/dev/flux/app/native/AndroidNativeCapability
 # [FLUX-088 slice 9] runtimes/android/host/.../shadow/ShadowTree.kt split into
 # ShadowTree.kt (state root) + ShadowTree{ApplyFrame,ApplyPatch,Build,ForEach,
 # ForEachIds,Materialize,Router,Adapter}.kt extension modules; gate re-armed.
-runtimes/android/host/src/main/kotlin/dev/flux/host/vm/CapabilityRegistry.kt
+# [FLUX-088 slice 33] runtimes/android/host/.../vm/CapabilityRegistry.kt split
+# into CapabilityRegistry.kt (registry core: CapabilityImpl vocabulary, key
+# space, lookup, factory entry points) + CapabilityRegistryDev.kt (the MLP dev
+# capability table, devRegistryEntries); gate re-armed.
 # [FLUX-088 slice 8] runtimes/android/host/.../vm/FluxBytecodeVM.kt + StepResult.kt
 # split into FluxBytecodeVM (entry points) + Interp.kt + StepDispatch.kt +
 # Ops{Arith,Compare,Control,Memory,String,Capability}.kt; gate re-armed.
-runtimes/android/host/src/main/kotlin/dev/flux/host/vm/debug/Telemetry.kt
+# [FLUX-088 slice 32] runtimes/android/host/.../vm/debug/Telemetry.kt split into
+# Telemetry.kt (event/command model façade) + TelemetryEncode.kt (LE primitive
+# writers, FluxValue blob encoding, Telemetry/DebugCommand frame builders; the
+# per-event union arms extracted so every function stays ≤40 lines); gate
+# re-armed.
 # [FLUX-088 slice 10] runtimes/android/host/.../wire/FrameDeserializer.kt split
 # into FrameDeserializer.kt (protocol constants + kind dispatch) +
 # FrameDeserializer{Init,Delta,Error,Patch,Handler,Node,Value}.kt per-frame-type
