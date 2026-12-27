@@ -17,6 +17,10 @@
 # own issues, not this allowlist.
 
 crates/flux-cli/src/build.rs
+# [FLUX-088 slice 15] crates/flux-devtools-ui/src/state.rs split into state.rs
+# (façade: VmState, DevToolsState struct + constructor, scrub/signal accessors)
+# + state/{host,session,pane,ingest,inspect,timeline,tests}.rs
+# per-responsibility modules; gate re-armed.
 # crates/flux-codegen-core/src/backend.rs — FLUX-088 split pending
 # (Backend trait: no safe split without API changes; backends override
 # prelude/list_type/spacer/emit_animate so extension-trait extraction is not viable)
@@ -33,7 +37,6 @@ crates/flux-devserver/src/dispatch.rs
 crates/flux-devserver/src/server.rs
 crates/flux-devserver/src/server/session.rs
 crates/flux-devtools-ui/src/app.rs
-crates/flux-devtools-ui/src/state.rs
 crates/flux-devtools-ui/src/time_travel/reconstruct.rs
 crates/flux-devtools-ui/src/views/component_tree.rs
 crates/flux-devtools-ui/src/wire_client.rs
@@ -64,7 +67,11 @@ crates/flux-perf-harness/src/metric.rs
 fuzz/examples/gen_corpus.rs
 runtimes/android/app/src/main/kotlin/dev/flux/app/ShadowTreeRenderer.kt
 runtimes/android/app/src/main/kotlin/dev/flux/app/native/AndroidNativeCapabilityHost.kt
-runtimes/android/host/src/main/kotlin/dev/flux/host/FluxExecutor.kt
+# [FLUX-088 slice 14] runtimes/android/host/.../host/FluxExecutor.kt split into
+# FluxExecutor.kt (state root: constructor, reactive-core state, KitExecutor
+# overrides, nested Closure/LifecycleHooks) + FluxExecutor{AsyncResolver,Frames,
+# Dispatch,Async,Intern,Closures}.kt per-responsibility extension modules;
+# gate re-armed.
 # [FLUX-088 slice 9] runtimes/android/host/.../shadow/ShadowTree.kt split into
 # ShadowTree.kt (state root) + ShadowTree{ApplyFrame,ApplyPatch,Build,ForEach,
 # ForEachIds,Materialize,Router,Adapter}.kt extension modules; gate re-armed.
