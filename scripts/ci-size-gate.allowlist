@@ -46,10 +46,12 @@ crates/flux-differ/benches/diff.rs
 # [FLUX-088 slice 7] crates/flux-devserver/src/pipeline.rs split into
 # pipeline/{compile,lower,dispatch,frames,queries,sources}.rs modules; gate re-armed.
 
-crates/flux-ir/src/lower/mod.rs
+# [FLUX-088 slice 11] crates/flux-ir/src/lower/mod.rs split into mod.rs
+# (facade: module map, LoweredIr, lower entry points, Lowerer state) +
+# {intern,component,expr,call,value,props,tests}.rs per-responsibility
+# impl blocks; gate re-armed.
 crates/flux-lsp/src/lib.rs
 crates/flux-parity/src/persistence.rs
-crates/flux-parity/src/reduce.rs
 crates/flux-parity/src/trace.rs
 crates/flux-parity/src/trace/json.rs
 # [FLUX-088 slice 3] crates/flux-parser/src/fmt/expr.rs split into
@@ -71,7 +73,10 @@ runtimes/android/host/src/main/kotlin/dev/flux/host/vm/CapabilityRegistry.kt
 # split into FluxBytecodeVM (entry points) + Interp.kt + StepDispatch.kt +
 # Ops{Arith,Compare,Control,Memory,String,Capability}.kt; gate re-armed.
 runtimes/android/host/src/main/kotlin/dev/flux/host/vm/debug/Telemetry.kt
-runtimes/android/host/src/main/kotlin/dev/flux/host/wire/FrameDeserializer.kt
+# [FLUX-088 slice 10] runtimes/android/host/.../wire/FrameDeserializer.kt split
+# into FrameDeserializer.kt (protocol constants + kind dispatch) +
+# FrameDeserializer{Init,Delta,Error,Patch,Handler,Node,Value}.kt per-frame-type
+# / leaf-reader modules; gate re-armed.
 runtimes/ios/FluxHost/Sources/FluxHost/AdapterKit.swift
 runtimes/ios/FluxHost/Sources/FluxHost/Debug/Telemetry.swift
 runtimes/ios/FluxHost/Sources/FluxHost/FluxBytecodeVM.swift
