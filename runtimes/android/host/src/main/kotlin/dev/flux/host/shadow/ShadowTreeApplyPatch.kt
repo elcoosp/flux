@@ -1,6 +1,7 @@
 package dev.flux.host.shadow
 
 import dev.flux.host.FluxExecutor as HostExecutor
+import dev.flux.host.onNodeRemoved
 import dev.flux.ui.FluxExecutor
 import dev.flux.host.wire.ClosureRef
 import dev.flux.host.wire.Patch
