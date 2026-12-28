@@ -29,9 +29,20 @@ internal fun stepRecordOps(
             regs[instr.u8(0)] = FluxValue.RecordVal(fields)
         }
         Opcode.GET_FIELD -> {
-            regs[instr.u8(0)] = getField(regs[instr.u8(3)], instr.u16(1).toUShort(), off)
+            // The read materializes the field's copy — charge its deep size
+            // (ADR-0060).
+            val field = getField(regs[instr.u8(3)], instr.u16(1).toUShort(), off)
+            if (allocated.add(MEMORY_WORD_BYTES * valueWords(field))) {
+                throw VmError(VmErrorKind.MEMORY_EXHAUSTED, off)
+            }
+            regs[instr.u8(0)] = field
         }
         Opcode.SET_FIELD -> {
+            // The stored value materializes a record slot — charge its deep
+            // size before writing (ADR-0060).
+            if (allocated.add(MEMORY_WORD_BYTES * valueWords(regs[instr.u8(3)]))) {
+                throw VmError(VmErrorKind.MEMORY_EXHAUSTED, off)
+            }
             setField(regs, instr.u8(0), instr.u16(1).toUShort(), regs[instr.u8(3)], off)
         }
         else -> throw VmError(VmErrorKind.INVALID_DISPATCH, off)
@@ -56,7 +67,11 @@ internal fun stepListOps(
             regs[instr.u8(0)] = FluxValue.ListVal(ArrayList(cap))
         }
         Opcode.LIST_PUSH -> {
-            if (allocated.add(8L)) {
+            // Charge the pushed value's deep word size, not a flat slot: the
+            // `LIST_PUSH r0, r0` shape doubles the list per instruction and
+            // must hit MEMORY_EXHAUSTED inside the gas budget (ADR-0060,
+            // mirroring the oracle's `memory_pool.rs`).
+            if (allocated.add(MEMORY_WORD_BYTES * valueWords(regs[instr.u8(1)]))) {
                 throw VmError(VmErrorKind.MEMORY_EXHAUSTED, off)
             }
             val items = requireList(regs[instr.u8(0)], off).toMutableList()
@@ -65,6 +80,9 @@ internal fun stepListOps(
         }
         Opcode.LIST_GET -> {
             val (items, i) = requireListIndex(regs[instr.u8(1)], instr.u8(2), off)
+            if (allocated.add(MEMORY_WORD_BYTES * valueWords(items[i]))) {
+                throw VmError(VmErrorKind.MEMORY_EXHAUSTED, off)
+            }
             regs[instr.u8(0)] = items[i]
         }
         Opcode.LIST_LEN -> {
@@ -80,9 +98,15 @@ internal fun stepListConcat(
     instr: Instruction,
     regs: Array<FluxValue>,
     off: UInt,
+    allocated: AllocationCounter,
 ): StepResult {
     val a = requireList(regs[instr.u8(1)], off)
     val b = requireList(regs[instr.u8(2)], off)
+    // The concat materializes a fresh list of `words(a) + words(b)` slots
+    // (ADR-0060); charge both operands before building it.
+    if (allocated.add(MEMORY_WORD_BYTES * (valueWords(regs[instr.u8(1)]) + valueWords(regs[instr.u8(2)])))) {
+        throw VmError(VmErrorKind.MEMORY_EXHAUSTED, off)
+    }
     val items =
         ArrayList<FluxValue>(a.size + b.size).apply {
             addAll(a)
@@ -98,9 +122,15 @@ internal fun stepListInsertRemove(
     instr: Instruction,
     regs: Array<FluxValue>,
     off: UInt,
+    allocated: AllocationCounter,
 ): StepResult {
     val list = instr.u8(0)
     val idx = instr.u8(1)
+    if (op == Opcode.LIST_INSERT &&
+        allocated.add(MEMORY_WORD_BYTES * valueWords(regs[instr.u8(2)]))
+    ) {
+        throw VmError(VmErrorKind.MEMORY_EXHAUSTED, off)
+    }
     val items = requireList(regs[list], off).toMutableList()
     when (op) {
         Opcode.LIST_INSERT -> {
@@ -127,8 +157,14 @@ internal fun stepListClearRemoveItem(
     instr: Instruction,
     regs: Array<FluxValue>,
     off: UInt,
+    allocated: AllocationCounter,
 ): StepResult {
     val list = instr.u8(0)
+    if (op == Opcode.LIST_REMOVE_ITEM &&
+        allocated.add(MEMORY_WORD_BYTES * valueWords(regs[instr.u8(1)]))
+    ) {
+        throw VmError(VmErrorKind.MEMORY_EXHAUSTED, off)
+    }
     val items = requireList(regs[list], off).toMutableList()
     when (op) {
         Opcode.LIST_CLEAR -> items.clear()
