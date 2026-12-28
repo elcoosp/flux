@@ -259,6 +259,7 @@ dependencies = [
  "flux-ir-serde",
  "flux-parser",
  "flux-syntax",
+ "flux-vm-ref",
  "libfuzzer-sys",
 ]
 
