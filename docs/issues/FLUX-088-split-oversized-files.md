@@ -12,22 +12,23 @@ status: in_progress   # slices 1–33 landed 2026-12-25..27 (status comment was 
                       # ShadowTreeReconciler.swift, FluxExecutor.kt, and (slices 32/33)
                       # vm/debug/Telemetry.kt + vm/CapabilityRegistry.kt on Android — each
                       # removed its allowlist entry and re-armed scripts/ci-size-gate.sh.
-                      # Remaining ACTIVE allowlist entries: backend.rs (documented exemption —
+                      # Slices 34–37 landed 2026-12-28: the four un-allowlisted >300-line
+                      # files flagged in the 2026-12-27 re-inventory — devserver
+                      # debug_bridge/router.rs (34: routing core + serve.rs accept loop,
+                      # split gate tests/debug_bridge_router_split_gate.rs), perf-harness
+                      # examples/ci_ondevice.rs (35: main/records/verdict, split gate
+                      # tests/ci_ondevice_split_gate.rs incl. the real argv round trip),
+                      # perf-harness adr48/recorded.rs (36: artifact type + recorded/error.rs,
+                      # split gate tests/adr48_recorded_split_gate.rs), and iOS
+                      # Sources/FluxAppMain.swift (37: app shell + FluxErrorOverlay.swift;
+                      # Swift leg verified by CI, not locally). Remaining ACTIVE allowlist
+                      # entries: backend.rs (documented exemption —
                       # Backend trait needs API changes to split), fuzz/examples/gen_corpus.rs
                       # (workspace-excluded fuzz crate), the Android app shells
                       # (ShadowTreeRenderer.kt, AndroidNativeCapabilityHost.kt) and the iOS
                       # set (AdapterKit.swift, Debug/Telemetry.swift, FluxExecutor.swift,
                       # FrameDeserializer.swift, IOSNativeCapabilityHost.swift; Swift legs
-                      # verified by CI, not locally). NEW finding (2026-12-27): four files
-                      # exceed 300 lines WITHOUT an allowlist entry —
-                      # crates/flux-devserver/src/debug_bridge/router.rs (313),
-                      # crates/flux-perf-harness/examples/ci_ondevice.rs (306),
-                      # crates/flux-perf-harness/src/adr48/recorded.rs (301),
-                      # runtimes/ios/Sources/FluxAppMain.swift (312) — split candidates,
-                      # not allowlist candidates. Note: the `source:` plan file
-                      # FLUX_PRODUCTION_READINESS_PLAN.md does not exist under that name —
-                      # the live plan is docs/roadmaps/flux-production-readiness-agent-fix-instructions.md
-                      # (§1.4/§2.2/§2.3).
+                      # verified by CI, not locally).
 lane: LANE-SPLIT
 phase: "Phase 2"
 blocked_by:
