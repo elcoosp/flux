@@ -4,10 +4,22 @@
 //! `(spacing: N)` container form, `UIImage(named:)` image binding, the
 //! `NavigationStack` navigation API, the scalar spells, and the `struct …: View`
 //! / `enum` header forms.
+//!
+//! FLUX-088 split: the implementation tracks the backend trait's
+//! single-responsibility supertraits — one `impl` block per
+//! [`BackendTypes`](flux_codegen_core::backend::BackendTypes),
+//! [`BackendNavigation`](flux_codegen_core::backend::BackendNavigation),
+//! [`BackendControlFlow`](flux_codegen_core::backend::BackendControlFlow),
+//! [`BackendText`](flux_codegen_core::backend::BackendText) and the
+//! emitter-coupled [`Backend`] hooks themselves. Each block still delegates to
+//! the per-responsibility helper modules (`syntax`, `navigation`, `controls`,
+//! `component`), so the emitted source is unchanged.
 
 use std::collections::HashMap;
 
-use flux_codegen_core::backend::Backend;
+use flux_codegen_core::backend::{
+    Backend, BackendControlFlow, BackendNavigation, BackendText, BackendTypes,
+};
 use flux_codegen_core::emitter::Emitter;
 use flux_codegen_core::primitives::PrimitiveSpec;
 
@@ -26,20 +38,8 @@ mod syntax;
 #[cfg(test)]
 mod tests;
 
-impl Backend for Swift {
-    const INDENT_UNIT: usize = 1;
-
-    const CHILD_STEP: usize = 4;
-
-    /// Swift inlines a `Screen` body at the same indent as its `// Screen`
-    /// comment, so the body step is 0.
-    const SCREEN_BODY_STEP: usize = 0;
-
-    /// Swift renders destinations inside a `navigationDestination` modifier that
-    /// follows the `NavigationStack` close-brace, so children are emitted after
-    /// `router_close`.
-    const ROUTER_CHILDREN_AFTER_CLOSE: bool = true;
-
+/// Native type spellings (scalar, record, collection, option).
+impl BackendTypes for Swift {
     fn int_type() -> &'static str {
         "Int"
     }
@@ -64,6 +64,36 @@ impl Backend for Swift {
         "Any"
     }
 
+    fn record_type(fields: &[String]) -> String {
+        syntax::record_type(fields)
+    }
+
+    fn list_literal(elements: &[String]) -> String {
+        syntax::list_literal(elements)
+    }
+
+    fn list_type(element: &str) -> String {
+        syntax::list_type(element)
+    }
+
+    fn map_type(key: &str, value: &str) -> String {
+        // Audit fix: `Map[K, V]` rendered as `Map<K, V>` — valid Kotlin but not
+        // Swift, whose dictionary literal spelling is `[K: V]`.
+        format!("[{key}: {value}]")
+    }
+}
+
+/// Navigation syntax (NavigationStack destinations, route push).
+impl BackendNavigation for Swift {
+    /// Swift inlines a `Screen` body at the same indent as its `// Screen`
+    /// comment, so the body step is 0.
+    const SCREEN_BODY_STEP: usize = 0;
+
+    /// Swift renders destinations inside a `navigationDestination` modifier that
+    /// follows the `NavigationStack` close-brace, so children are emitted after
+    /// `router_close`.
+    const ROUTER_CHILDREN_AFTER_CLOSE: bool = true;
+
     fn router_close() -> String {
         // Close the NavigationStack root view, then chain the destination
         // modifier that maps route strings to screen destinations.
@@ -75,6 +105,25 @@ impl Backend for Swift {
         "}".to_owned()
     }
 
+    fn router_open(_start_destination: &str) -> String {
+        navigation::router_open(_start_destination)
+    }
+
+    fn router_destination_close() -> String {
+        navigation::router_destination_close()
+    }
+
+    fn router_navigate_expr(target: &str) -> String {
+        navigation::router_navigate_expr(target)
+    }
+
+    fn screen_open(route: &str) -> String {
+        navigation::screen_open(route)
+    }
+}
+
+/// Control-flow syntax (`if`, `ForEach`, key extraction, await).
+impl BackendControlFlow for Swift {
     fn if_open(cond: &str) -> String {
         format!("if {cond} {{")
     }
@@ -82,6 +131,44 @@ impl Backend for Swift {
     fn for_each_close() -> String {
         "}".to_owned()
     }
+
+    fn for_each_open(collection: &str, key: &str, element: &str) -> String {
+        navigation::for_each_open(collection, key, element)
+    }
+
+    fn key_extractor(key: &Expr) -> String {
+        controls::key_extractor(key)
+    }
+
+    fn render_await(expr: &str) -> String {
+        syntax::render_await(expr)
+    }
+}
+
+/// Text syntax (interpolation punctuation, escaping).
+impl BackendText for Swift {
+    fn interp_open() -> &'static str {
+        syntax::interp_open()
+    }
+
+    fn interp_close() -> &'static str {
+        syntax::interp_close()
+    }
+
+    fn escape_text(s: &str) -> String {
+        syntax::escape_text(s)
+    }
+
+    fn unsupported_placeholder() -> String {
+        syntax::unsupported_placeholder()
+    }
+}
+
+/// The emitter-coupled hooks plus the layout/primitive vocabulary.
+impl Backend for Swift {
+    const INDENT_UNIT: usize = 1;
+
+    const CHILD_STEP: usize = 4;
 
     fn button_style(name: &str) -> &'static str {
         match name {
@@ -97,12 +184,6 @@ impl Backend for Swift {
         let getter = format!("get: {{ {} }}", value);
         let setter = format!("set: {{ newValue in {} = newValue }}", value);
         format!("Toggle(isOn: Binding({}, {})) {{", getter, setter)
-    }
-
-    fn map_type(key: &str, value: &str) -> String {
-        // Audit fix: `Map[K, V]` rendered as `Map<K, V>` — valid Kotlin but not
-        // Swift, whose dictionary literal spelling is `[K: V]`.
-        format!("[{key}: {value}]")
     }
 
     fn component_body_indent() -> usize {
@@ -165,10 +246,6 @@ impl Backend for Swift {
         controls::text_field(value, on_change, placeholder)
     }
 
-    fn key_extractor(key: &Expr) -> String {
-        controls::key_extractor(key)
-    }
-
     fn form_control(spec: &PrimitiveSpec, value: &str, on_change: &str) -> Option<String> {
         controls::form_control(spec, value, on_change)
     }
@@ -179,26 +256,6 @@ impl Backend for Swift {
 
     fn theme_extension(tokens: &[flux_codegen_core::primitives::DesignToken]) -> String {
         controls::theme_extension(tokens)
-    }
-
-    fn router_open(_start_destination: &str) -> String {
-        navigation::router_open(_start_destination)
-    }
-
-    fn router_destination_close() -> String {
-        navigation::router_destination_close()
-    }
-
-    fn router_navigate_expr(target: &str) -> String {
-        navigation::router_navigate_expr(target)
-    }
-
-    fn screen_open(route: &str) -> String {
-        navigation::screen_open(route)
-    }
-
-    fn for_each_open(collection: &str, key: &str, element: &str) -> String {
-        navigation::for_each_open(collection, key, element)
     }
 
     fn emit_component_header(
@@ -230,43 +287,11 @@ impl Backend for Swift {
         component::emit_match(em, id, indent)
     }
 
-    fn record_type(fields: &[String]) -> String {
-        syntax::record_type(fields)
-    }
-
-    fn interp_open() -> &'static str {
-        syntax::interp_open()
-    }
-
-    fn interp_close() -> &'static str {
-        syntax::interp_close()
-    }
-
-    fn list_literal(elements: &[String]) -> String {
-        syntax::list_literal(elements)
-    }
-
-    fn render_await(expr: &str) -> String {
-        syntax::render_await(expr)
-    }
-
-    fn list_type(element: &str) -> String {
-        syntax::list_type(element)
-    }
-
-    fn unsupported_placeholder() -> String {
-        syntax::unsupported_placeholder()
-    }
-
     fn native_name(spec: &PrimitiveSpec) -> &'static str {
         syntax::native_name(spec)
     }
 
     fn prelude() -> &'static str {
         syntax::prelude()
-    }
-
-    fn escape_text(s: &str) -> String {
-        syntax::escape_text(s)
     }
 }

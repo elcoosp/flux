@@ -2,6 +2,7 @@
 
 use crate::backend_impl::Swift;
 use flux_codegen_core::Backend;
+use flux_codegen_core::backend::BackendText;
 
 #[test]
 fn sync_handler_stays_plain_closure() {
@@ -24,7 +25,7 @@ fn async_handler_wrapped_in_task() {
 #[test]
 fn swift_escapes_quotes() {
     // T-401: `Text("say \"hi\"")` — inner quotes must become Swift `\"`.
-    let escaped = <Swift as Backend>::escape_text("say \"hi\"");
+    let escaped = <Swift as BackendText>::escape_text("say \"hi\"");
     assert_eq!(escaped, r#"say \"hi\""#);
 }
 
@@ -32,7 +33,7 @@ fn swift_escapes_quotes() {
 fn swift_injection_cannot_terminate_literal() {
     // A string containing `\"){ ... }` must not close the Swift literal early.
     let payload = "\"){ evil() }";
-    let escaped = <Swift as Backend>::escape_text(payload);
+    let escaped = <Swift as BackendText>::escape_text(payload);
     assert!(
         escaped.contains(r#"\""#),
         "Swift must escape `\"`: got {escaped}"

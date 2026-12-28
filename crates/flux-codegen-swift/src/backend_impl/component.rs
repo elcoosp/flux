@@ -1,7 +1,7 @@
 //! Component-declaration logic for the Swift backend: the component header/footer forms, state cells, record/sum type declarations, and the `emit_match` renderer.
 
 use crate::backend_impl::Swift;
-use flux_codegen_core::backend::Backend;
+use flux_codegen_core::backend::{Backend, BackendText};
 use flux_codegen_core::emitter::Emitter;
 use flux_codegen_core::model::{ComponentMeta, native_type};
 use flux_parser::TypeDecl;
@@ -41,7 +41,7 @@ pub(crate) fn emit_state_cell(
     // — a real divergence from Kotlin's `NavHost(startDestination = …)`.
     if name == "route" {
         if let Some(start) = router_start {
-            let escaped = Swift::escape_text(start);
+            let escaped = <Swift as BackendText>::escape_text(start);
             if escaped.is_empty() {
                 em.append_line("    @State private var route = NavigationPath()");
             } else {

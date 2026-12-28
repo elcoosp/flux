@@ -3,10 +3,11 @@
 //! against a mock backend. Contract: no panics, escaped text stays inside the
 //! quotes, and the interpolation delimiters frame exactly the expression.
 
-use flux_codegen_core::expressions::render_string;
-use flux_codegen_core::{
-    Backend, Emitter, PrimitiveSpec, model::ComponentMeta, primitives::DesignToken,
+use flux_codegen_core::backend::{
+    Backend, BackendControlFlow, BackendNavigation, BackendText, BackendTypes,
 };
+use flux_codegen_core::expressions::render_string;
+use flux_codegen_core::{Emitter, PrimitiveSpec, model::ComponentMeta, primitives::DesignToken};
 use flux_parser::{Expr, ExprKind, Ident, RecordDecl, StrPart, TypeDecl};
 use flux_syntax::NodeId;
 use flux_syntax::Span;
@@ -17,11 +18,8 @@ use std::collections::HashMap;
 /// escaping.rs mock contract so both suites agree on the base rules).
 struct MockSwift;
 
-impl Backend for MockSwift {
-    const INDENT_UNIT: usize = 1;
-    const CHILD_STEP: usize = 4;
-    const SCREEN_BODY_STEP: usize = 0;
-    const ROUTER_CHILDREN_AFTER_CLOSE: bool = false;
+/// Native type spellings (scalar, record, collection, option).
+impl BackendTypes for MockSwift {
     fn int_type() -> &'static str {
         "Int"
     }
@@ -43,15 +41,15 @@ impl Backend for MockSwift {
     fn record_type(_: &[String]) -> String {
         String::new()
     }
-    fn container_spacing(_: &str) -> String {
+    fn list_literal(_: &[String]) -> String {
         String::new()
     }
-    fn container_spacing_axis(_: &str, _: &str) -> String {
-        String::new()
-    }
-    fn image_expr(_: &str) -> String {
-        String::new()
-    }
+}
+
+/// Navigation syntax (router/screen destination forms).
+impl BackendNavigation for MockSwift {
+    const SCREEN_BODY_STEP: usize = 0;
+    const ROUTER_CHILDREN_AFTER_CLOSE: bool = false;
     fn router_open(_: &str) -> String {
         String::new()
     }
@@ -70,6 +68,10 @@ impl Backend for MockSwift {
     fn screen_close() -> String {
         String::new()
     }
+}
+
+/// Control-flow syntax (`if`, `ForEach`, await).
+impl BackendControlFlow for MockSwift {
     fn if_open(_: &str) -> String {
         String::new()
     }
@@ -79,6 +81,54 @@ impl Backend for MockSwift {
     fn for_each_close() -> String {
         String::new()
     }
+    fn key_extractor(_: &Expr) -> String {
+        String::new()
+    }
+    fn render_await(_: &str) -> String {
+        String::new()
+    }
+}
+
+/// Text syntax (interpolation punctuation, escaping).
+impl BackendText for MockSwift {
+    fn interp_open() -> &'static str {
+        "\\("
+    }
+    fn interp_close() -> &'static str {
+        ")"
+    }
+    fn unsupported_placeholder() -> String {
+        String::new()
+    }
+    fn escape_text(s: &str) -> String {
+        let mut out = String::with_capacity(s.len() + 8);
+        for c in s.chars() {
+            match c {
+                '\\' => out.push_str("\\\\"),
+                '"' => out.push_str("\\\""),
+                '\n' => out.push_str("\\n"),
+                '\r' => out.push_str("\\r"),
+                '\t' => out.push_str("\\t"),
+                other => out.push(other),
+            }
+        }
+        out
+    }
+}
+
+/// The emitter-coupled hooks plus the layout/primitive vocabulary.
+impl Backend for MockSwift {
+    const INDENT_UNIT: usize = 1;
+    const CHILD_STEP: usize = 4;
+    fn container_spacing(_: &str) -> String {
+        String::new()
+    }
+    fn container_spacing_axis(_: &str, _: &str) -> String {
+        String::new()
+    }
+    fn image_expr(_: &str) -> String {
+        String::new()
+    }
     fn button_open(_: &str, _: &str) -> String {
         String::new()
     }
@@ -86,24 +136,6 @@ impl Backend for MockSwift {
         ""
     }
     fn text_field(_: &str, _: &str, _: &str) -> String {
-        String::new()
-    }
-    fn key_extractor(_: &Expr) -> String {
-        String::new()
-    }
-    fn interp_open() -> &'static str {
-        "\\("
-    }
-    fn interp_close() -> &'static str {
-        ")"
-    }
-    fn list_literal(_: &[String]) -> String {
-        String::new()
-    }
-    fn render_await(_: &str) -> String {
-        String::new()
-    }
-    fn unsupported_placeholder() -> String {
         String::new()
     }
     fn native_name(_: &PrimitiveSpec) -> &'static str {
@@ -141,21 +173,6 @@ impl Backend for MockSwift {
     fn emit_sum_type(_: &mut Emitter<'_, Self>, _: &TypeDecl) {}
     fn emit_record_type(_: &mut Emitter<'_, Self>, _: &RecordDecl) {}
     fn emit_match(_: &mut Emitter<'_, Self>, _: NodeId, _: usize) {}
-
-    fn escape_text(s: &str) -> String {
-        let mut out = String::with_capacity(s.len() + 8);
-        for c in s.chars() {
-            match c {
-                '\\' => out.push_str("\\\\"),
-                '"' => out.push_str("\\\""),
-                '\n' => out.push_str("\\n"),
-                '\r' => out.push_str("\\r"),
-                '\t' => out.push_str("\\t"),
-                other => out.push(other),
-            }
-        }
-        out
-    }
 }
 
 fn text(text: &str) -> StrPart {
