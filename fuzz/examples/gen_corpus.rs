@@ -15,13 +15,15 @@
 //! Split into single-responsibility modules (FLUX-088 slice 46): this file is
 //! the orchestrator — the seed emitter and the section order — while each
 //! frame family builds its seeds in `gen_corpus/{handshake,init_frames,deltas,
-//! boundary}.rs`.
+//! boundary,capability}.rs`.
 
 use std::io::Write;
 use std::path::Path;
 
 #[path = "gen_corpus/boundary.rs"]
 mod boundary;
+#[path = "gen_corpus/capability.rs"]
+mod capability;
 #[path = "gen_corpus/deltas.rs"]
 mod deltas;
 #[path = "gen_corpus/handshake.rs"]
@@ -64,6 +66,14 @@ fn main() {
     //    indices, content-addressed ids, version mismatch, wrong magic,
     //    truncation, unknown frame type).
     boundary::emit(&dir, &shared);
+
+    // ── Capability dispatch (roadmap §2.0.6): real CALL_CAP programs for the
+    //    `dispatch_cap` harness — sync parity stub, async suspend/resume
+    //    bridge, undeclared-capability fault, operand extremes.
+    let cap_dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("corpus")
+        .join("dispatch_cap");
+    capability::emit(&cap_dir);
 
     eprintln!("done.");
 }
