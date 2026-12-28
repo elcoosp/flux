@@ -138,7 +138,17 @@ if [[ "$IOS_COUNT" -ge 1 ]]; then
   VERDICT_FILE="$PWD/adr48-verdict.json"
   cargo run -q -p flux-perf-harness --example ci_ondevice -- \
     --adr48-decision --write-verdict "$VERDICT_FILE" "$RECORDS_FILE"
-  echo "  ADR-0048 verdict artifact: $VERDICT_FILE (verify: ci_ondevice --verify-verdict $VERDICT_FILE)"
+  # RED-ON-REVERT applied to the decision itself (ADR-0048 §Decision Phase 2:
+  # "Record the numbers either way; do not leave this as a half-done TODO").
+  # The freshly written artifact must re-verify fail-closed through the
+  # replay seam in the same run (`ci_ondevice --verify-verdict` re-derives the
+  # decision from the embedded legs and exits non-zero on any drift), so a
+  # recorded verdict that does not follow from its own evidence fails THIS
+  # gate, not only a later audit. `set -e` makes the bare call fatal; no
+  # `|| true` softening.
+  cargo run -q -p flux-perf-harness --example ci_ondevice -- \
+    --verify-verdict "$VERDICT_FILE"
+  echo "  ADR-0048 verdict artifact: $VERDICT_FILE (written + re-verified fail-closed)"
 else
   echo "  ADR-0048 decision not evaluable: no iOS records collected (the tier tests skip by"
   echo "  design on a simulator — a physical-device run is required to emit the legs; see FLUX-065)"
