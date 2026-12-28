@@ -1,0 +1,11 @@
+{
+  "bytecode_hex": "8000000081000081000081000081000081000081000081000081000081000081000081000081000081000081000081000081000081000081000081000081000081000000",
+  "description": "LIST_PUSH r0, r0 doubles the list deep size per instruction; the per-dispatch allocation pool (Appendix E \u00a7E.6 MemoryExhausted, ADR-0060) faults the 21st push \u2014 8*(2^21-1) bytes charged >= the 16,000,000-byte pool, well inside the 100k gas budget. The dispatch_cap fuzz target found the unbounded-RSS hole this vector pins shut.",
+  "expected_error": "MemoryExhausted",
+  "expected_gas_used": 22,
+  "expected_registers": {},
+  "expected_signals": [],
+  "initial_signals": [],
+  "name": "memory_pool_self_push_doubling",
+  "payload": null
+}
