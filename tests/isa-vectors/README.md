@@ -182,9 +182,12 @@ decodable and deterministic.
    Null value," but `GET_FIELD` on a *non-record, non-null* value (e.g. an
    `Int`) is a type error. Vectors encode `Null` → `NullDereference` and other
    non-records → `TypeMismatch`. → see `docs/adr/ADR-0024-getfield-null.md`.
-3. **`MemoryExhausted` is not asserted as a predicted value** here: the 16 MB
-   pool threshold depends on the oracle's allocation accounting, which is not
-   pinned by the spec. Vectors exercise allocations and assert *success*; the
-   threshold is left to the oracle. No false prediction is committed.
+3. **`MemoryExhausted` threshold** is now pinned cross-runtime:
+   `memory_pool_self_push_doubling.json` asserts `MemoryExhausted` for the
+   `LIST_PUSH r0, r0` doubling program (ADR-0060 unified the pool accounting:
+   the deep word size of every materialized value charged against the
+   16,000,000-byte per-dispatch pool; earlier vectors exercised allocations
+   and asserted *success* only, because the hosts' flat charges disagreed
+   with the oracle's unimplemented pool).
 4. **Float `DIV` by zero** follows IEEE 754 (`x/0.0 = ±inf`), not an error —
    distinct from integer `DIV` by zero (which errors). Vectors reflect this.
