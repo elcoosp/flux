@@ -119,10 +119,12 @@ internal fun stateProgram(program: List<Instruction>): ByteArray {
 
 /**
  * Mutable per-dispatch allocation accumulator threaded through every
- * instruction. `ALLOC_RECORD`/`ALLOC_LIST` add `field_count * 8`;
- * `LIST_PUSH` adds `8`. When the running total crosses
+ * instruction. `ALLOC_RECORD`/`ALLOC_LIST` add `field_count * 8`; container
+ * and string materializations charge the value's deep word size
+ * ([valueWords], ADR-0060). When the running total crosses
  * [FluxBytecodeVM.MEMORY_CAP_BYTES] the mutator records `MEMORY_EXHAUSTED` so
- * the caller can fault.
+ * the caller can fault — Appendix E §E.6's "16 MB pool" (the gas meter bounds
+ * instructions, not allocation).
  *
  * @property allocated the running byte total for the current dispatch.
  */
