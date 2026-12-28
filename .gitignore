@@ -67,3 +67,9 @@ ship.toml
 # above would otherwise hide these tracked sources from git entirely.
 !crates/flux-cli/src/build/
 !crates/flux-cli/src/build/**
+
+# ship delivery artifacts (never committed): the pipeline injects both
+# into the PR from the {project}-{slug}.zip it watches for.
+.ship/
+ship.toml
+.github/pr-body.md
