@@ -8,6 +8,7 @@ use flux_syntax::opcode::Opcode;
 use flux_syntax::{SignalId, StringTable, Value};
 
 use super::capability::CapabilityRegistry;
+use super::memory_pool::AllocationPool;
 use super::ops_arith;
 use super::ops_compare;
 use super::ops_control;
@@ -31,6 +32,10 @@ pub(crate) struct InterpCtx<'a, S: SignalStore + ?Sized> {
     pub strings: &'a StringTable,
     /// The capability registry backing `CALL_CAP` (ADR-0045).
     pub registry: &'a CapabilityRegistry,
+    /// The per-dispatch allocation pool behind `MemoryExhausted`
+    /// (Appendix E §E.6, ADR-0060). Fresh for every entry-point invocation,
+    /// mirroring the hosts' per-dispatch budget.
+    pub pool: AllocationPool,
 }
 
 /// How the shared tail interpreter terminated.
@@ -132,10 +137,18 @@ pub(crate) fn exec_tail<S: SignalStore>(
             Opcode::ReadSignal => {
                 let dst = instr.u8(0);
                 let id = instr.u32(1);
-                regs[usize::from(dst)] = ctx.signals.read(id).unwrap_or(Value::Null);
+                let value = ctx.signals.read(id).unwrap_or(Value::Null);
+                // The read materializes a copy of the signal value (ADR-0060).
+                ctx.pool.charge_value(&value, instr.offset)?;
+                regs[usize::from(dst)] = value;
             }
             Opcode::WriteSignal => {
                 let id = instr.u32(0);
+                // The copy written into the graph materializes its deep size
+                // (ADR-0060); without the charge a handler could grow the
+                // graph without bound across distinct signal ids.
+                ctx.pool
+                    .charge_value(&regs[usize::from(instr.u8(4))], instr.offset)?;
                 let src = regs[usize::from(instr.u8(4))].clone();
                 ctx.signals.write(id, src);
             }
@@ -148,6 +161,8 @@ pub(crate) fn exec_tail<S: SignalStore>(
                 // result cell and returns its signal id; `result_reg` receives that id.
                 // An unregistered `(capId, methodId)` is a type error (the VM cannot
                 // invent a capability), matching the host contract.
+                ctx.pool
+                    .charge_value(&regs[usize::from(args_reg)], instr.offset)?;
                 let args = regs[usize::from(args_reg)].clone();
                 match ctx.registry.lookup(cap_id, method_id) {
                     Some(impl_) => {
@@ -158,7 +173,8 @@ pub(crate) fn exec_tail<S: SignalStore>(
                 }
             }
             Opcode::Jump | Opcode::CondJump | Opcode::CondJumpNot | Opcode::MatchTag => {
-                if let Some(target) = ops_control::jump(op, instr, offsets, next_index, regs, off)?
+                if let Some(target) =
+                    ops_control::jump(op, instr, offsets, next_index, regs, off, &mut ctx.pool)?
                 {
                     ip_index = target;
                     continue;
@@ -171,7 +187,7 @@ pub(crate) fn exec_tail<S: SignalStore>(
             | Opcode::LoadNull
             | Opcode::Mov
             | Opcode::Nop => {
-                ops_control::loads(op, instr, regs)?;
+                ops_control::loads(op, instr, regs, off, &mut ctx.pool)?;
             }
             Opcode::GasCheck => {
                 let budget = instr.u32(0);
@@ -180,41 +196,41 @@ pub(crate) fn exec_tail<S: SignalStore>(
                 }
             }
             Opcode::EqI64 | Opcode::LtI64 | Opcode::GtI64 | Opcode::LteI64 | Opcode::GteI64 => {
-                ops_compare::int_compare(op, instr, regs, off)?;
+                ops_compare::int_compare(op, instr, regs, off, &mut ctx.pool)?;
             }
             Opcode::AddI64 | Opcode::SubI64 | Opcode::MulI64 | Opcode::DivI64 | Opcode::ModI64 => {
-                ops_arith::int_arith(op, instr, regs, off)?;
+                ops_arith::int_arith(op, instr, regs, off, &mut ctx.pool)?;
             }
             Opcode::NegI64 => {
-                ops_arith::neg_int(instr, regs, off)?;
+                ops_arith::neg_int(instr, regs, off, &mut ctx.pool)?;
             }
             Opcode::EqF64 | Opcode::LtF64 | Opcode::GtF64 => {
-                ops_compare::float_compare(op, instr, regs, off)?;
+                ops_compare::float_compare(op, instr, regs, off, &mut ctx.pool)?;
             }
             Opcode::AddF64 | Opcode::SubF64 | Opcode::MulF64 | Opcode::DivF64 => {
-                ops_arith::float_arith(op, instr, regs, off)?;
+                ops_arith::float_arith(op, instr, regs, off, &mut ctx.pool)?;
             }
             Opcode::NegF64 => {
-                ops_arith::neg_float(instr, regs, off)?;
+                ops_arith::neg_float(instr, regs, off, &mut ctx.pool)?;
             }
             Opcode::I64ToF64 => {
-                ops_arith::int_to_float(instr, regs, off)?;
+                ops_arith::int_to_float(instr, regs, off, &mut ctx.pool)?;
             }
             Opcode::F64ToI64 => {
-                ops_arith::float_to_int(instr, regs, off)?;
+                ops_arith::float_to_int(instr, regs, off, &mut ctx.pool)?;
             }
             Opcode::AndBool | Opcode::OrBool | Opcode::NotBool | Opcode::BoolEq => {
-                ops_compare::bool_logic(op, instr, regs, off)?;
+                ops_compare::bool_logic(op, instr, regs, off, &mut ctx.pool)?;
             }
             Opcode::IsNull => {
-                ops_compare::is_null(instr, regs);
+                ops_compare::is_null(instr, regs, off, &mut ctx.pool)?;
             }
             Opcode::StrIntern
             | Opcode::StrEq
             | Opcode::StrLen
             | Opcode::StrConcat
             | Opcode::ToString => {
-                ops_string::step(op, instr, regs, off, ctx.strings)?;
+                ops_string::step(op, instr, regs, off, ctx.strings, &mut ctx.pool)?;
             }
             Opcode::AllocRecord
             | Opcode::GetField
@@ -229,13 +245,15 @@ pub(crate) fn exec_tail<S: SignalStore>(
             | Opcode::ListRemove
             | Opcode::ListClear
             | Opcode::ListRemoveItem => {
-                ops_memory::step(op, instr, regs, off)?;
+                ops_memory::step(op, instr, regs, off, &mut ctx.pool)?;
             }
             Opcode::ExtractField => {
                 let dst = instr.u8(0);
                 let idx = instr.u16(1);
+                ctx.pool
+                    .charge_value(&regs[usize::from(instr.u8(3))], off)?;
                 let val = regs[usize::from(instr.u8(3))].clone();
-                let field = ops_memory::get_field(val, idx, off)?;
+                let field = ops_memory::get_field(val, idx, off, &mut ctx.pool)?;
                 regs[usize::from(dst)] = field;
             }
             Opcode::Halt => return Ok(ControlFlow::Halt),
