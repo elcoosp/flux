@@ -22,6 +22,8 @@
 //!   store.
 //! - [`capability`] — the `CALL_CAP` registry and the oracle parity stubs
 //!   (ADR-0045).
+//! - [`memory_pool`] — the per-dispatch allocation pool behind
+//!   `MemoryExhausted` (Appendix E §E.6, ADR-0060).
 //! - [`exec`] — the public entry points ([`run`], [`run_resumable`],
 //!   [`resume`]) and the terminal-outcome assembly.
 //! - [`interp`] — the shared fetch-decode-execute tail and the `AWAIT`/
@@ -34,6 +36,7 @@ mod capability;
 mod exec;
 mod expect;
 mod interp;
+mod memory_pool;
 mod ops_arith;
 mod ops_compare;
 mod ops_control;
