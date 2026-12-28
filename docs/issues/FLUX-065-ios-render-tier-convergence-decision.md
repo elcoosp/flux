@@ -1,14 +1,25 @@
 ---
 id: FLUX-065
-status: blocked
+status: in_progress   # 2026-12-28: everything but the device run has landed — FLUX-066
+                      # harness (both hosts), the Phase-1 SwiftUI Text spike behind the
+                      # AdapterRegistry declarativeTextTier flag (05e5ee9e/a2c35fe5), the
+                      # Phase-2 decision gate as executable code with a fail-closed
+                      # recorded-verdict artifact (adr48.rs/adr48/report.rs/adr48/recorded.rs),
+                      # ci_ondevice --write-verdict/--verify-verdict, and the collection
+                      # driver writing AND re-verifying the artifact. Remaining: ONE
+                      # physical-iOS-device collection run emitting the two legs
+                      # (ios-imperative-dev + ios-declarative-dev) → adr48-verdict.json →
+                      # flip ADR-0048 status + AGENTS.md §0.2 in that change. The legs skip
+                      # on simulator by design; a prose decision without the numbers is
+                      # forbidden (ADR-0048: "Record the numbers either way").
 lane: LANE-J
 phase: "Phase 0"
-blocked_by:
-  - FLUX-066
+blocked_by: []
 labels:
   - ios
   - architecture
   - perf
+  - blocked-on-device
 source: CHANGELOG.md AGENTS.md §0.2 (Axis 2: iOS has not converged to the declarative tier) + roadmap §0.1
 related_adrs:
   - ADR-0048
@@ -56,7 +67,42 @@ not enter Phase 2 with this open.
 - The actual port (if chosen) — that is a follow-up once measured. The harness
   itself is FLUX-066.
 
-## Status (2026-08-29) — BLOCKED
+## Status (2026-12-28) — apparatus landed, decision waits for one device run
+
+The 2026-08-29 BLOCKED status below was accurate then ("the required
+measurement infrastructure does not exist in the tree") and is now stale in
+every clause but the last one:
+
+- **The render-perf harness exists** (FLUX-066, landed 2026-08-30/12-25):
+  `crates/flux-perf-harness` (MetricRecord schema, Budgets::v1, §3.10 gate),
+  real `reconcileDirty` measurements wired into both hosts, CI-gated via
+  `perf-harness.yml`.
+- **The Phase-1 spike exists behind a feature flag** (`05e5ee9e`/`a2c35fe5`,
+  2026-12-25): `DeclarativeTierTextAdapter` (SwiftUI `Text` from an observable
+  model, same props contract) built by `AdapterRegistry` only when
+  `declarativeTextTier: true`; measured by
+  `runtimes/ios/Tests/DeclarativeRenderPerfHarnessTests.swift`
+  (`ios-declarative-dev` leg) against the imperative
+  `RenderPerfHarnessTests.swift` leg (`ios-imperative-dev`), same fixture.
+- **The Phase-2 gate is executable code** (2026-12-25..27):
+  `adr48_decision` (the two ADR-0048 conjuncts: §3.10 budget + 10%
+  regression tolerance), fail-closed collection scan (`adr48_report`), and
+  the `RecordedVerdict` artifact whose `verify()` re-derives the decision
+  from the embedded legs; `ci_ondevice --write-verdict` / `--verify-verdict`
+  drive it; `scripts/run-perf-harness.sh` writes **and re-verifies** the
+  artifact when both legs are collected (pinned by
+  `crates/flux-perf-harness/tests/verdict_write_verify_gate.rs`).
+
+**Remaining (the only open noun):** one physical-iOS-device collection run.
+Both legs throw `XCTSkip` under `targetEnvironment(simulator)` by design (the
+§3.10 budget is a physical-device target; simulator runloop jitter inflates
+p95), so no `adr48-verdict.json` exists yet. That run produces the two legs,
+the recorded verdict, and the `proceed-with-port` / `ratify-imperative` call;
+ADR-0048's status and AGENTS.md §0.2 close in the same change. A prose
+decision without the numbers would violate ADR-0048's own contract
+("Record the numbers either way") and is not an acceptable closure.
+
+## Status (2026-08-29) — BLOCKED (historical, superseded by the 2026-12-28 note above)
 
 FLUX-065 cannot run ADR-0048 Phase 0/1 because the required measurement
 infrastructure does not exist in the tree:
