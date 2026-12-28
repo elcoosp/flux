@@ -17,6 +17,11 @@ cargo-fuzz = true
 libfuzzer-sys = "0.4"
 flux-ir-serde = { path = "../crates/flux-ir-serde" }
 
+# The `dispatch_cap` target drives the capability dispatch through the REAL
+# oracle seam (`decode_program` → `run_resumable_with_registry` →
+# `resume_with_registry`, roadmap §2.0.6).
+flux-vm-ref = { path = "../crates/flux-vm-ref" }
+
 # Example-only deps (the `gen_corpus` seed generator builds real frames through
 # the production `Frame::*` API, which needs the syntax/IR node types).
 flux-syntax = { path = "../crates/flux-syntax" }
@@ -84,5 +89,11 @@ doc = false
 [[bin]]
 name = "validate_bytecode"
 path = "fuzz_targets/validate_bytecode.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "dispatch_cap"
+path = "fuzz_targets/dispatch_cap.rs"
 test = false
 doc = false
