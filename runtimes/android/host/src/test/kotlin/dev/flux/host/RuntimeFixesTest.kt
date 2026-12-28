@@ -128,6 +128,30 @@ class RuntimeFixesTest {
     }
 
     @Test
+    fun `self-push doubling fails with MemoryExhausted inside the gas budget`() {
+        // ADR-0060 (roadmap §2.0.6): `LIST_PUSH r0, r0` doubles the list's deep
+        // size per instruction — 8 * (2^21 - 1) bytes charged at the 21st push
+        // crosses the 16_000_000 pool, far inside the 100k gas budget. The
+        // dispatch_cap fuzz target reached gigabytes of RSS before the pool
+        // existed. Mirrors the `memory_pool_self_push_doubling` ISA vector.
+        val prog =
+            byteArrayOf(
+                0x80.toByte(), 0, 0, 0, // ALLOC_LIST r0, cap=0
+            ) +
+                ByteArray(24 * 3) { i ->
+                    when (i % 3) {
+                        0 -> 0x81.toByte() // LIST_PUSH r0, r0
+                        else -> 0
+                    }
+                } +
+                byteArrayOf(0x00) // HALT (unreached)
+        val out = FluxBytecodeVM.run(prog, InMemorySignals(), FluxValue.NullVal)
+        assertTrue(out is VmResult.Failure, "doubling pushes must fault: $out")
+        out as VmResult.Failure
+        assertEquals(VmErrorKind.MEMORY_EXHAUSTED, out.kind)
+    }
+
+    @Test
     fun `allocation past 16 MiB fails with MemoryExhausted`() {
         // 40 ALLOC_LIST(r0, cap=65535): each adds 65535*8 = 524280 bytes.
         // 31st crosses 16_000_000 → MEMORY_EXHAUSTED.
