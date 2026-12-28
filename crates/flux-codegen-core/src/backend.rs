@@ -12,17 +12,42 @@
 //! The trait is an associated-const + associated-fn vehicle (no per-node state
 //! needed). Component/sum-type hooks take `&mut Emitter<Self>` so they can write
 //! into the shared output buffer through the emitter's `line`/`push_raw` helpers.
+//!
+//! FLUX-088 split: the pure-syntax vocabulary lives in single-responsibility
+//! supertraits — [`BackendTypes`] (scalar/collection spells),
+//! [`BackendNavigation`] (router/screen forms), [`BackendControlFlow`]
+//! (conditionals/iteration/await) and [`BackendText`] (escaping/interpolation)
+//! — while the emitter-coupled hooks (everything that takes
+//! `&mut Emitter<Self>`, plus the layout/primitive vocabulary) stay here.
+//! `Backend` requires all of them, so implementors keep supplying one coherent
+//! syntax table and callers keep using the one trait name.
 
 use std::collections::HashMap;
 
-use flux_parser::{Block, Expr, RecordDecl, TypeDecl};
+use flux_parser::{Block, RecordDecl, TypeDecl};
 
 use crate::emitter::Emitter;
 use crate::model::ComponentMeta;
 use crate::primitives::PrimitiveSpec;
 
+mod control_flow;
+mod navigation;
+mod text;
+mod types;
+
+pub use control_flow::BackendControlFlow;
+pub use navigation::BackendNavigation;
+pub use text::BackendText;
+pub use types::BackendTypes;
+
 /// A codegen backend: the per-language syntax the shared emitter needs.
-pub trait Backend {
+///
+/// The pure-syntax vocabulary is split into supertraits (FLUX-088): the
+/// [`BackendTypes`], [`BackendNavigation`], [`BackendControlFlow`] and
+/// [`BackendText`] hooks below; the hooks here are the emitter-coupled ones
+/// (they take `&mut Emitter<Self>`) plus the layout/primitive spellings that
+/// carry no safe default for both hosts.
+pub trait Backend: BackendTypes + BackendNavigation + BackendControlFlow + BackendText {
     /// Spaces of indentation per logical nesting level (Kotlin 4, Swift 1).
     const INDENT_UNIT: usize;
 
@@ -30,28 +55,6 @@ pub trait Backend {
     /// Kotlin emits children one level in (`+1` unit); Swift emits them four
     /// spaces in (`+4` spaces = `+4` units because its unit is 1).
     const CHILD_STEP: usize;
-
-    /// Native spelling of the `Int` scalar.
-    #[must_use]
-    fn int_type() -> &'static str;
-    /// Native spelling of the `Float` scalar.
-    #[must_use]
-    fn float_type() -> &'static str;
-    /// Native spelling of the `Bool` scalar.
-    #[must_use]
-    fn bool_type() -> &'static str;
-    /// Native spelling of the `String` scalar.
-    #[must_use]
-    fn string_type() -> &'static str;
-    /// Native spelling of the `Unit` scalar.
-    #[must_use]
-    fn unit_type() -> &'static str;
-    /// Native spelling of an opaque/`Any` fallback type.
-    #[must_use]
-    fn any_type() -> &'static str;
-    /// Wraps rendered record fields (`a: T, b: U`) into a record type spell.
-    #[must_use]
-    fn record_type(fields: &[String]) -> String;
 
     /// Renders the trailing arguments of a layout container given its `gap`
     /// prop value (e.g. `(spacing: 8)` for Swift, the longer Compose
@@ -70,73 +73,6 @@ pub trait Backend {
     /// Swift: `uiImage: UIImage(named: value) ?? UIImage()`.
     #[must_use]
     fn image_expr(value: &str) -> String;
-
-    /// Opens a `Router` navigation container.
-    /// Swift emits `NavigationStack { EmptyView() };` with a root content;
-    /// Kotlin emits `NavHost(navController = ..., startDestination = ...) {`.
-    #[must_use]
-    fn router_open(start_destination: &str) -> String;
-
-    /// Closes the body of a `Router` navigation container and optionally opens
-    /// the destination binding.
-    /// Swift emits `}.navigationDestination(for: String.self) { route in` —
-    /// screens become destination cases inside this closure;
-    /// Kotlin emits `}` (NavHost handles destinations via `composable`).
-    #[must_use]
-    fn router_close() -> String;
-
-    /// Whether Screen children are emitted AFTER `router_close` rather than
-    /// between `router_open` and `router_close`. Swift emits destinations inside
-    /// the `navigationDestination` modifier (after the stack closes); Kotlin emits
-    /// destinations as `composable(...)` children inside `NavHost` (before close).
-    const ROUTER_CHILDREN_AFTER_CLOSE: bool;
-
-    /// Closes the destination binding closure opened by [`router_close`]
-    /// (`}` for Swift). Called by the emitter after the last `screen_close`.
-    /// Kotlin returns empty (NavHost closed in `router_close`).
-    ///
-    /// [`router_close`]: Backend::router_close
-    #[must_use]
-    fn router_destination_close() -> String;
-
-    /// How far a `Screen` body is indented relative to its `screen_open` line.
-    /// Swift inlines the body at the same indent (0); Kotlin nests it one level.
-    const SCREEN_BODY_STEP: usize;
-
-    /// Renders a `Screen` destination's opening line(s) given its route string.
-    /// The shared emitter emits the screen's children and [`screen_close`]
-    /// afterwards. Swift emits a route-typed conditional (`if route == "name" {`).
-    /// Kotlin opens a `composable(route) {` block.
-    ///
-    /// [`screen_close`]: Backend::screen_close
-    #[must_use]
-    fn screen_open(route: &str) -> String;
-
-    /// The closing line for a `Screen` destination body (`}` for Kotlin, empty
-    /// for the Swift conditional form, which needs no brace).
-    #[must_use]
-    fn screen_close() -> String;
-
-    /// Native emission for `RouterNav.navigate("target")`: pushes the target route.
-    /// Swift: `route.append("target")` (NavigationPath push); Kotlin:
-    /// `navController.navigate("target")`.
-    #[must_use]
-    fn router_navigate_expr(target: &str) -> String;
-
-    /// Renders the opening of an `if`/`when` block given the rendered condition.
-    /// Differs per backend (`if ({cond}) {` / `if {cond} {`).
-    #[must_use]
-    fn if_open(cond: &str) -> String;
-
-    /// Renders the opening line of a `ForEach` collection view given its
-    /// rendered collection, key-extractor fragment, and element name. Differs per
-    /// backend (`ForEach(c, id: k) { e in` / `items(c, key = k) { e ->`).
-    #[must_use]
-    fn for_each_open(collection: &str, key: &str, element: &str) -> String;
-
-    /// Renders the closing line of a `ForEach` collection view (`}`).
-    #[must_use]
-    fn for_each_close() -> String;
 
     /// Renders a `Button` open line given the primitive name and the rendered
     /// handler body. The label is emitted separately as a `Text(...)` child; only
@@ -171,68 +107,11 @@ pub trait Backend {
         "}".to_string()
     }
 
-    /// The `key`-extractor fragment for a `ForEach` collection (`{ it.id }` /
-    /// `\\.id`).
-    #[must_use]
-    fn key_extractor(key: &Expr) -> String;
-
-    /// The opening punctuation of a string interpolation (`${` for Kotlin,
-    /// `\\(` for Swift). The closing `}` is shared.
-    #[must_use]
-    fn interp_open() -> &'static str;
-
-    /// The closing punctuation of a string interpolation (`}` for Kotlin,
-    /// `)` for Swift). Paired with [`interp_open`].
-    ///
-    /// [`interp_open`]: Backend::interp_open
-    #[must_use]
-    fn interp_close() -> &'static str;
-
-    /// Wraps the rendered elements of a list literal into a collection
-    /// expression (`listOf(a, b)` / `[a, b]`).
-    #[must_use]
-    fn list_literal(elements: &[String]) -> String;
-
-    /// Renders an `await expr` statement for this backend.
-    /// Swift: `await expr` (verbatim inside async context).
-    /// Kotlin: `expr.await()` inside a coroutine.
-    #[must_use]
-    fn render_await(expr: &str) -> String;
-
-    /// Renders the native spelling of the `List[T]` collection type
-    /// (`List<T>` for Kotlin, `[T]` for Swift).
-    #[must_use]
-    fn list_type(element: &str) -> String {
-        format!("List<{element}>")
-    }
-
-    /// Renders the native spelling of the `Option[T]` type. Both hosts spell
-    /// optionality with a trailing `?` (`Int?`); the surface `Option[Int]`
-    /// generic form is invalid in Swift and Kotlin alike, so this default is
-    /// shared and no backend overrides it.
-    #[must_use]
-    fn option_type(inner: &str) -> String {
-        format!("{inner}?")
-    }
-
-    /// Renders the native spelling of the `Map[K, V]` type (`Map<K, V>` for
-    /// Kotlin, the dictionary literal `[K: V]` for Swift). The default is the
-    /// generic angle-bracket form; Swift overrides it.
-    #[must_use]
-    fn map_type(key: &str, value: &str) -> String {
-        format!("Map<{key}, {value}>")
-    }
-
     /// Renders a `Spacer` leaf (e.g. `Spacer()` for SwiftUI, `Spacer("")` for Compose).
     #[must_use]
     fn spacer() -> &'static str {
         "Spacer()"
     }
-
-    /// Renders the `unsupported expr` placeholder so generated code stays
-    /// honest and parses (`/* unsupported expr */ 0` / `0 /* unsupported */`).
-    #[must_use]
-    fn unsupported_placeholder() -> String;
 
     /// Maps a Flux primitive's native name for this backend (reads the
     /// [`PrimitiveSpec`] table).
@@ -366,27 +245,6 @@ pub trait Backend {
     #[must_use]
     fn prelude() -> &'static str {
         ""
-    }
-
-    /// Escapes user text for embedding inside a generated string literal.
-    /// Each backend has different metacharacters: Swift needs `\` and `"`
-    /// escaped; Kotlin needs those PLUS `$` (string templates). A silent
-    /// non-escaping implementation produces non-compiling output (audit H21).
-    #[must_use]
-    fn escape_text(s: &str) -> String;
-
-    /// Renders a named argument at a user-component call site: `name: value`
-    /// in Swift, `name = value` in Kotlin. Kotlin *requires* `=` for named
-    /// arguments; the shared emitter previously emitted `name: value` for
-    /// both, so every user-component call with named args produced invalid
-    /// Kotlin (see codegen CRITICAL: "named args rendered with `:` in Kotlin").
-    ///
-    /// The default implements the Swift spelling; Kotlin overrides to emit
-    /// `=`. Only user-component call sites use this — built-in primitives
-    /// shape their arguments through dedicated `Backend` hooks.
-    #[must_use]
-    fn named_arg(name: &str, value: &str) -> String {
-        format!("{name}: {value}")
     }
 
     /// Renders a form-family primitive (`Switch`, `Toggle`, `Checkbox`,
