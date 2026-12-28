@@ -102,7 +102,16 @@ internal fun stepRecordEq(
     instr: Instruction,
     regs: Array<FluxValue>,
     off: UInt,
+    allocated: AllocationCounter,
 ): StepResult {
+    // Structural equality traverses both records' deep sizes (ADR-0060).
+    if (allocated.add(
+            MEMORY_WORD_BYTES *
+                (valueWords(regs[instr.u8(1)]) + valueWords(regs[instr.u8(2)])),
+        )
+    ) {
+        throw VmError(VmErrorKind.MEMORY_EXHAUSTED, off)
+    }
     val x = requireRecord(regs[instr.u8(1)], off)
     val y = requireRecord(regs[instr.u8(2)], off)
     regs[instr.u8(0)] = FluxValue.BoolVal(x == y)
