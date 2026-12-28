@@ -44,16 +44,35 @@ extension FluxBytecodeVM {
             let dst = instr.u8(0)
             let idx = Int(instr.u16(1))
             let field = try getField(reg(instr.u8(3)), idx: idx, at: instr.offset)
+            // The read materializes the field's copy — charge its deep size
+            // (ADR-0060).
+            allocated &+= VMAllocationPool.valueWords(field) &* VMAllocationPool.wordBytes
+            if allocated > allocationBudget {
+                throw VmError.memoryExhausted(offset: instr.offset)
+            }
             regs[Int(dst)] = field
 
         case .setField:
             let obj = instr.u8(0)
             let idx = Int(instr.u16(1))
             let val = reg(instr.u8(3))
+            // The stored value materializes a record slot — charge its deep
+            // size before writing (ADR-0060).
+            allocated &+= VMAllocationPool.valueWords(val) &* VMAllocationPool.wordBytes
+            if allocated > allocationBudget {
+                throw VmError.memoryExhausted(offset: instr.offset)
+            }
             try setField(&regs[Int(obj)], idx: idx, value: val, at: instr.offset)
 
         case .recordEq:
             let dst = instr.u8(0)
+            // Structural equality traverses both records' deep sizes
+            // (ADR-0060).
+            allocated &+= (VMAllocationPool.valueWords(reg(instr.u8(1)))
+                + VMAllocationPool.valueWords(reg(instr.u8(2)))) &* VMAllocationPool.wordBytes
+            if allocated > allocationBudget {
+                throw VmError.memoryExhausted(offset: instr.offset)
+            }
             let x = try requireRecord(reg(instr.u8(1)), at: instr.offset)
             let y = try requireRecord(reg(instr.u8(2)), at: instr.offset)
             regs[Int(dst)] = .bool(recordsEqual(x, y))
@@ -84,8 +103,11 @@ extension FluxBytecodeVM {
         case .listPush:
             let list = instr.u8(0)
             let val = reg(instr.u8(1))
-            // Pushing one element grows the backing storage by one word.
-            allocated &+= 8
+            // The push materializes a copy of the pushed value inside the
+            // list — charge its deep word size, not a flat slot: the
+            // `LIST_PUSH r0, r0` shape doubles the list per instruction and
+            // must hit MemoryExhausted inside the gas budget (ADR-0060).
+            allocated &+= VMAllocationPool.valueWords(val) &* VMAllocationPool.wordBytes
             if allocated > allocationBudget {
                 throw VmError.memoryExhausted(offset: instr.offset)
             }
@@ -102,6 +124,12 @@ extension FluxBytecodeVM {
             guard i < items.count else {
                 throw VmError.indexOutOfBounds(offset: instr.offset)
             }
+            // The element materializes into the destination register
+            // (ADR-0060).
+            allocated &+= VMAllocationPool.valueWords(items[i]) &* VMAllocationPool.wordBytes
+            if allocated > allocationBudget {
+                throw VmError.memoryExhausted(offset: instr.offset)
+            }
             regs[Int(dst)] = items[i]
 
         case .listLen:
@@ -112,6 +140,13 @@ extension FluxBytecodeVM {
             let dst = instr.u8(0)
             let a = try requireList(reg(instr.u8(1)), at: instr.offset)
             let b = try requireList(reg(instr.u8(2)), at: instr.offset)
+            // The concat materializes a fresh list of `words(a) + words(b)`
+            // slots — charge both operands before building it (ADR-0060).
+            allocated &+= (VMAllocationPool.valueWords(reg(instr.u8(1)))
+                + VMAllocationPool.valueWords(reg(instr.u8(2)))) &* VMAllocationPool.wordBytes
+            if allocated > allocationBudget {
+                throw VmError.memoryExhausted(offset: instr.offset)
+            }
             regs[Int(dst)] = .list(a + b)
 
         default:
@@ -127,7 +162,8 @@ extension FluxBytecodeVM {
     static func stepListInsertRemove(
         _ op: Opcode,
         _ instr: Instruction,
-        regs: inout [FluxValue]
+        regs: inout [FluxValue],
+        allocated: inout UInt64
     ) throws -> VMStep {
         let reg = { (r: UInt8) -> FluxValue in regs[Int(r)] }
         switch op {
@@ -135,6 +171,11 @@ extension FluxBytecodeVM {
             let list = instr.u8(0)
             let idx = Int(instr.u8(1))
             let val = reg(instr.u8(2))
+            // The inserted value materializes a list slot (ADR-0060).
+            allocated &+= VMAllocationPool.valueWords(val) &* VMAllocationPool.wordBytes
+            if allocated > allocationBudget {
+                throw VmError.memoryExhausted(offset: instr.offset)
+            }
             guard case var .list(items) = regs[Int(list)] else {
                 throw VmError.typeMismatch(offset: instr.offset)
             }
@@ -166,7 +207,8 @@ extension FluxBytecodeVM {
     static func stepListClearRemoveItem(
         _ op: Opcode,
         _ instr: Instruction,
-        regs: inout [FluxValue]
+        regs: inout [FluxValue],
+        allocated: inout UInt64
     ) throws -> VMStep {
         let reg = { (r: UInt8) -> FluxValue in regs[Int(r)] }
         switch op {
@@ -181,6 +223,11 @@ extension FluxBytecodeVM {
         case .listRemoveItem:
             let list = instr.u8(0)
             let val = reg(instr.u8(1))
+            // The search compares the value's deep size (ADR-0060).
+            allocated &+= VMAllocationPool.valueWords(val) &* VMAllocationPool.wordBytes
+            if allocated > allocationBudget {
+                throw VmError.memoryExhausted(offset: instr.offset)
+            }
             guard case var .list(items) = regs[Int(list)] else {
                 throw VmError.typeMismatch(offset: instr.offset)
             }
