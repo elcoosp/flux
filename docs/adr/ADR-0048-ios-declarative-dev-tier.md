@@ -1,8 +1,11 @@
 # ADR-0048: Converge the iOS dev tier onto declarative SwiftUI
 
 **Status:** Proposed — **gated on measurement** (Phase 0/1 must run before the port
-is approved; may be rejected outright if the spike regresses perf)
-**Date:** 2026-08-28
+is approved; may be rejected outright if the spike regresses perf). Phase 0/1
+**have landed** (2026-12-25/27 — see [Status update](#status-update-2026-12-27)
+below); the port-or-ratify call itself still waits for a physical-device run to
+produce the recorded verdict artifact, and flips this status when it does.
+**Date:** 2026-08-28 (status update 2026-12-27)
 **Resolves:** the "doc-reconciliation ADR is pending" note in AGENTS.md §0.2.
 **Decision Drivers:** AGENTS.md §0.2 declares that dev and release render through the
 same declarative components and that there is **no imperative dev tier**. Android
@@ -95,11 +98,13 @@ Therefore, in order:
 platforms against the §3.10 budget: observable-props write → next composed frame for
 a ~50-node subtree, plus a single-leaf-dirty case and an all-dirty case. This is
 independently worth having — it verifies a budget that is currently unenforced — and
-it is a small, low-collision change.
+it is a small, low-collision change. *(LANDED as FLUX-066 — see the status update.)*
 
 **Phase 1 (spike, not a rewrite).** Port **one** leaf adapter (`Text` is the
 smallest) to SwiftUI behind the existing kit and measure it against the UIKit
-implementation on the same device using the Phase-0 benchmark.
+implementation on the same device using the Phase-0 benchmark. *(LANDED as the
+`DeclarativeTextAdapter` prototype behind the `AdapterRegistry(declarativeTextTier:)`
+flag — see the status update.)*
 
 **Phase 2 (gate).** Proceed with the full port **only if** the spike holds the
 < 3 ms budget and does not regress the single-update path by more than 10%. If it
@@ -107,6 +112,12 @@ regresses materially, this ADR is **rejected** and §0.2 must be amended to perm
 platform-specific imperative tier on iOS — the doctrine yields to the measurement,
 not the reverse. Record the numbers either way; do not leave this as a half-done
 TODO.
+
+The two legs this gate consumes are machine-produced, not hand-copied: the host
+harnesses emit the `ios-imperative-dev` / `ios-declarative-dev` records, and
+collection runs persist the decision as a recorded artifact (`adr48-verdict.json`,
+embedded legs included) that re-verifies fail-closed — see the status update for
+the exact chain.
 
 The port itself, if the gate passes, is:
 
@@ -164,3 +175,51 @@ describe both axes accurately), then schedule the port once the build is green a
 those lanes have landed. Until then the iOS doc comments stay as they are: they
 describe the code that exists, which is the property that makes documentation worth
 reading.
+
+## Status update (2026-12-27)
+
+The situational claims above were written 2026-08-28 against the tree of that
+day and are now stale where they describe missing infrastructure. Per this
+ADR's own rule ("the iOS doc comments must keep describing the code that
+actually ships"), the record follows the code — nothing here changes the
+**decision**, which stays gated on the device-run numbers. What landed since:
+
+- **Phase 0 — the render benchmark exists on both platforms** (FLUX-066,
+  `57c88fe4` 2026-08-30). The §3.10 node-mutation budget is executable:
+  `crates/flux-perf-harness` defines the `MetricRecord` schema, `Budgets::v1`,
+  and the gate; the Android host measures the real `reconcileDirty` on the JVM
+  and the iOS host has the equivalent leg (`RenderPerfHarnessTests.swift`,
+  timed `reconcileDirty` over the same 24-leaf fixture). The budget is
+  enforced in CI (`perf-harness.yml` gates every collected record via
+  `ci_ondevice`). The §"There is no render-perf test on either platform"
+  bullet in the Decision section described 2026-08-28 and no longer holds.
+- **Phase 1 — the one-primitive SwiftUI spike exists behind a feature flag**
+  (`05e5ee9e`/`a2c35fe5`, 2026-12-25): `adapters/ui-swift/.../DeclarativeTierTextAdapter.swift`
+  derives `Text` from an observable model via SwiftUI, renders the same props
+  contract as `TextAdapter`, and is built by `AdapterRegistry` **only** when
+  `declarativeTextTier: true` — the imperative tier keeps shipping by
+  default. Its measurement leg is `runtimes/ios/Tests/DeclarativeRenderPerfHarnessTests.swift`
+  (`Scenario::IosDeclarativeDev`), same fixture, same timing window contract
+  as the imperative leg. The "effectively none import SwiftUI" claim in
+  AGENTS.md §0.2 was correspondingly stale and has been corrected there.
+- **Phase 2 — the gate is executable code, not prose** (`260ada17`…`bbd7ed61`,
+  2026-12-25..27): `crates/flux-perf-harness/src/adr48.rs` implements the two
+  conjuncts exactly as written above (`REGRESSION_TOLERANCE = 1.10`, the
+  §3.10 spike-budget check), fails closed on partial/duplicated/malformed leg
+  collections (`adr48/report.rs`), and persists the verdict either way as a
+  `RecordedVerdict` artifact (`adr48/recorded.rs`) whose `verify()` re-derives
+  the decision from the embedded legs (RED-ON-REVERT applied to the decision
+  itself). `ci_ondevice --write-verdict` writes it, `--verify-verdict` replays
+  it, `scripts/run-perf-harness.sh` writes **and re-verifies** it on any run
+  where both legs were collected, and `perf-harness.yml` uploads the artifact
+  whenever it exists.
+
+**What is still open — and the only thing left before this ADR resolves:**
+both iOS legs skip on a simulator by design (the §3.10 budget is a
+physical-device target; `RenderPerfHarnessTests`/`DeclarativeRenderPerfHarnessTests`
+throw `XCTSkip` under `targetEnvironment(simulator)`), so no `adr48-verdict.json`
+exists yet. One physical-iOS-device collection run produces the two legs, the
+recorded verdict, and the `proceed-with-port` / `ratify-imperative` call; this
+ADR's status and AGENTS.md §0.2 flip in the same change that lands those
+numbers. Nothing else is missing: no prose decision can be made before then,
+and none may be faked.
