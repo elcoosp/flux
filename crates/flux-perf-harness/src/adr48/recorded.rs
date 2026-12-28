@@ -16,90 +16,32 @@
 //! cannot pass, which is the repo's RED-ON-REVERT doctrine applied to the
 //! decision itself.
 //!
-//! The artifact is consumed by `examples/ci_ondevice.rs`
+//! The artifact is consumed by `examples/ci_ondevice/main.rs`
 //! (`--write-verdict` / `--verify-verdict`) and written by
 //! `scripts/run-perf-harness.sh` whenever a physical-device run supplies the
 //! two legs; the ADR-0048/AGENTS.md §0.2 closure then cites the artifact
 //! rather than a hand-copied log line.
+//!
+//! Split into single-responsibility modules (FLUX-088): this file carries the
+//! artifact type (schema + evaluate + verify); the error surface lives in
+//! [`error`].
+
+mod error;
+
+pub use error::RecordedVerdictError;
 
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::adr48::report::{Adr48Legs, adr48_legs};
-use crate::adr48::{Adr48Decision, Adr48ReportError, Adr48Verdict, adr48_decision};
+use crate::adr48::report::{Adr48Legs, Adr48ReportError, adr48_legs};
+use crate::adr48::{Adr48Decision, Adr48Verdict, adr48_decision};
 use crate::metric::MetricRecord;
 
 /// The current [`RecordedVerdict`] schema version. Bump on any
 /// backward-incompatible field change; older artifacts are rejected at
 /// deserialize time rather than silently re-interpreted.
 pub const RECORDED_VERDICT_SCHEMA_VERSION: u32 = 1;
-
-/// Why a recorded verdict could not be produced, parsed, or verified.
-#[derive(Debug, thiserror::Error)]
-pub enum RecordedVerdictError {
-    /// The collection could not supply the two ADR-0048 legs (missing or
-    /// duplicated), or the legs themselves are malformed.
-    #[error(transparent)]
-    Report(#[from] Adr48ReportError),
-    /// The artifact's `schema_version` is not [`RECORDED_VERDICT_SCHEMA_VERSION`].
-    #[error(
-        "recorded verdict schema_version {found} is not supported (expected {expected}); \
-         re-record from the original legs"
-    )]
-    UnsupportedSchema {
-        /// The schema version found in the artifact.
-        found: u32,
-        /// The schema version this build understands.
-        expected: u32,
-    },
-    /// The recorded decision no longer follows from the embedded legs.
-    #[error(
-        "recorded decision `{recorded}` does not follow from the embedded legs \
-         (recomputed `{recomputed}`) — the artifact was edited or the gate changed"
-    )]
-    DecisionDrift {
-        /// The decision tag as recorded in the artifact.
-        recorded: String,
-        /// The decision the embedded legs re-derive.
-        recomputed: String,
-    },
-    /// A recorded number disagrees with the embedded legs.
-    #[error(
-        "recorded number drifted from the embedded legs: {field} recorded {recorded} \
-         but legs recompute {recomputed}"
-    )]
-    NumberDrift {
-        /// The drifted field's name (the artifact's JSON key).
-        field: &'static str,
-        /// The value as recorded in the artifact.
-        recorded: f64,
-        /// The value the embedded legs re-derive.
-        recomputed: f64,
-    },
-    /// The recorded spike-budget verdict disagrees with the embedded legs.
-    #[error(
-        "recorded spike-budget verdict drifted: recorded passed={recorded} \
-         but legs recompute passed={recomputed}"
-    )]
-    BudgetDrift {
-        /// The verdict as recorded in the artifact.
-        recorded: bool,
-        /// The verdict the embedded legs re-derive.
-        recomputed: bool,
-    },
-    /// The artifact JSON could not be produced or parsed.
-    #[error(transparent)]
-    Json(#[from] serde_json::Error),
-}
-
-/// The two-leg gate error surfaces as a report error (the `Decision` variant),
-/// so `?` over [`adr48_decision`] inside this module keeps one error type.
-impl From<crate::adr48::Adr48Error> for RecordedVerdictError {
-    fn from(e: crate::adr48::Adr48Error) -> Self {
-        Self::Report(Adr48ReportError::Decision(e))
-    }
-}
 
 /// The ADR-0048 Phase-2 decision plus its evidence, persisted as JSON.
 ///
