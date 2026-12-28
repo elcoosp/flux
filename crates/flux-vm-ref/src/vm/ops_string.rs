@@ -7,6 +7,7 @@ use flux_syntax::opcode::Opcode;
 use flux_syntax::{StringTable, Value};
 
 use super::expect::{expect_str, expect_strs};
+use super::memory_pool::AllocationPool;
 use crate::decode::Instruction;
 use crate::error::VmError;
 
@@ -17,6 +18,7 @@ pub(crate) fn step(
     regs: &mut [Value; 16],
     off: u32,
     strings: &StringTable,
+    pool: &mut AllocationPool,
 ) -> Result<(), VmError> {
     let dst = usize::from(instr.u8(0));
     match op {
@@ -24,6 +26,8 @@ pub(crate) fn step(
             regs[dst] = Value::Str(instr.u32(1));
         }
         Opcode::StrEq => {
+            pool.charge_value(&regs[usize::from(instr.u8(1))], off)?;
+            pool.charge_value(&regs[usize::from(instr.u8(2))], off)?;
             let a = regs[usize::from(instr.u8(1))].clone();
             let b = regs[usize::from(instr.u8(2))].clone();
             let (x, y) = expect_strs(a, b, off)?;
@@ -33,11 +37,14 @@ pub(crate) fn step(
             // Audit H23: returns the real byte length of the interned string
             // (Appendix E §E.5). Strings missing from the table degrade to
             // length 0, matching the host contract's missing-string policy.
+            pool.charge_value(&regs[usize::from(instr.u8(1))], off)?;
             let id = expect_str(regs[usize::from(instr.u8(1))].clone(), off)?;
             let len = strings.resolve(id).map(|s| s.len() as i64).unwrap_or(0);
             regs[dst] = Value::Int(len);
         }
         Opcode::StrConcat => {
+            pool.charge_value(&regs[usize::from(instr.u8(1))], off)?;
+            pool.charge_value(&regs[usize::from(instr.u8(2))], off)?;
             let a = regs[usize::from(instr.u8(1))].clone();
             let b = regs[usize::from(instr.u8(2))].clone();
             let (x, y) = expect_strs(a, b, off)?;
@@ -50,19 +57,29 @@ pub(crate) fn step(
             // `synthetic_str_id`. This replaces the old `x*10_000_000 + y`
             // proxy, which silently wrapped on 32-bit overflow (audit P3:
             // StrConcat no longer relies on wrapping arithmetic).
+            // Every materialization charges the pool (ADR-0060): the two
+            // resolved copies, then the joined text — charged *before* the
+            // `format!` allocates it, so an `x = x + x` doubling loop faults
+            // at the pool ceiling instead of growing the table without bound.
             let x_text = strings
                 .resolve(x)
                 .map(str::to_owned)
                 .unwrap_or_else(|| x.to_string());
+            pool.charge_bytes(u64::try_from(x_text.len()).unwrap_or(u64::MAX), off)?;
             let y_text = strings
                 .resolve(y)
                 .map(str::to_owned)
                 .unwrap_or_else(|| y.to_string());
+            pool.charge_bytes(u64::try_from(y_text.len()).unwrap_or(u64::MAX), off)?;
+            let joined_len = x_text.len() + y_text.len();
+            pool.charge_bytes(u64::try_from(joined_len).unwrap_or(u64::MAX), off)?;
             let joined = format!("{x_text}{y_text}");
             regs[dst] = Value::Str(synthetic_str_id(&joined));
         }
         Opcode::ToString => {
+            pool.charge_value(&regs[usize::from(instr.u8(1))], off)?;
             let rendered = render_value(regs[usize::from(instr.u8(1))].clone());
+            pool.charge_bytes(u64::try_from(rendered.len()).unwrap_or(u64::MAX), off)?;
             regs[dst] = Value::Str(synthetic_str_id(&rendered));
         }
         _ => unreachable!(),
