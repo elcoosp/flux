@@ -24,10 +24,13 @@
 # (façade: VmState, DevToolsState struct + constructor, scrub/signal accessors)
 # + state/{host,session,pane,ingest,inspect,timeline,tests}.rs
 # per-responsibility modules; gate re-armed.
-# crates/flux-codegen-core/src/backend.rs — FLUX-088 split pending
-# (Backend trait: no safe split without API changes; backends override
-# prelude/list_type/spacer/emit_animate so extension-trait extraction is not viable)
-crates/flux-codegen-core/src/backend.rs
+# [FLUX-088 slice 38] crates/flux-codegen-core/src/backend.rs split into
+# backend.rs (facade: emitter-coupled hooks — layout/primitive vocabulary,
+# emit_animate, component/sum-type header hooks — + Backend supertrait bound)
+# + backend/{types,navigation,control_flow,text}.rs (pure-syntax supertraits
+# BackendTypes/BackendNavigation/BackendControlFlow/BackendText); both impl
+# crates retargeted one impl block per sub-trait, delegates unchanged; split
+# gate tests/backend_split_gate.rs pins cap/allowlist/seam; gate re-armed.
 # [FLUX-088 slice 16] crates/flux-codegen-core/src/emitter.rs split into
 # emitter/{component,node,primitive,props,control_flow,indent}.rs modules;
 # gate re-armed.
@@ -99,9 +102,19 @@ crates/flux-codegen-core/src/backend.rs
 # metric/{latency,sample,scenario,kind,record}.rs + metric.rs façade; gate
 # re-armed.
 
-fuzz/examples/gen_corpus.rs
-runtimes/android/app/src/main/kotlin/dev/flux/app/ShadowTreeRenderer.kt
-runtimes/android/app/src/main/kotlin/dev/flux/app/native/AndroidNativeCapabilityHost.kt
+# [FLUX-088 slice 46] fuzz/examples/gen_corpus.rs split into gen_corpus.rs
+# (orchestrator: the seed emitter + section order) + gen_corpus/{handshake,
+# init_frames,deltas,boundary}.rs frame-family seed builders; corpus output
+# proven byte-identical (17/17 seeds, sha256 match); gate re-armed.
+# [FLUX-088 slice 39] runtimes/android/.../ShadowTreeRenderer.kt split into
+# ShadowTreeRenderer.kt (dispatch facade: kind→composable table, router
+# provider seam, shared helpers) + ShadowTreeRenderer{Layout,Leaves,Nav}.kt
+# composable families; gate re-armed.
+# [FLUX-088 slice 40] runtimes/android/.../native/AndroidNativeCapabilityHost.kt
+# split into AndroidNativeCapabilityHost.kt (dispatch facade: class state,
+# NativeCapabilityHost entry points, shared helpers) +
+# AndroidNativeCapabilityHost{Push,Biometric,Background,Files,System}.kt
+# per-capability extension modules; gate re-armed.
 # [FLUX-088 slice 14] runtimes/android/host/.../host/FluxExecutor.kt split into
 # FluxExecutor.kt (state root: constructor, reactive-core state, KitExecutor
 # overrides, nested Closure/LifecycleHooks) + FluxExecutor{AsyncResolver,Frames,
@@ -135,8 +148,26 @@ runtimes/android/app/src/main/kotlin/dev/flux/app/native/AndroidNativeCapability
 # ShadowTreeReconciler.swift (state root) + Reconciler{Apply,Patch,Reconcile,
 # Dirty,ForEach,Router,Props}.swift per-responsibility extensions; gate
 # re-armed.
-runtimes/ios/FluxHost/Sources/FluxHost/AdapterKit.swift
-runtimes/ios/FluxHost/Sources/FluxHost/Debug/Telemetry.swift
-runtimes/ios/FluxHost/Sources/FluxHost/FluxExecutor.swift
-runtimes/ios/FluxHost/Sources/FluxHost/FrameDeserializer.swift
-runtimes/ios/Sources/Host/IOSNativeCapabilityHost.swift
+# [FLUX-088 slice 43] runtimes/ios/.../AdapterKit.swift split into
+# AdapterKit.swift (facade: string-resolver vocabulary + runtime→kit
+# conversion) + AdapterKit{Hash,Runtime,Adapter,Registry}.swift; gate
+# re-armed.
+# [FLUX-088 slice 44] runtimes/ios/.../Debug/Telemetry.swift split into
+# Telemetry.swift (event model + length-prefix wrapper) + Telemetry{Encode,
+# Bridge,Command}.swift (per-event-family encoders ≤40 lines, batching
+# bridge + DevTools channel, command union); gate re-armed.
+# [FLUX-088 slice 41] runtimes/ios/.../FluxExecutor.swift split into
+# FluxExecutor.swift (state root: stored properties, init, computed error/
+# root-view surface) + FluxExecutor{Async,Frames,Dispatch,Events,Support}.swift
+# per-responsibility extension modules; the 83-line apply() split into
+# absorbReplacedNodes/registerFrameHandlers helpers; gate re-armed.
+# [FLUX-088 slice 42] runtimes/ios/.../FrameDeserializer.swift split into
+# FrameDeserializer.swift (kind constants + kind dispatch + control frames)
+# + FrameDeserializer{Init,Delta,Error,Value,Node,Patch,Handler,Strings}.swift
+# per-frame-type / per-section readers; gate re-armed.
+# [FLUX-088 slice 45] runtimes/ios/Sources/Host/IOSNativeCapabilityHost.swift
+# split into IOSNativeCapabilityHost.swift (dispatch facade: class state,
+# NativeCapabilityHost entry points, shared helpers) +
+# IOSNativeCapabilityHost{Push,Biometric,Background,Files,System}.swift
+# per-capability extension modules (write-payload coercion extracted so
+# every function stays ≤40 lines); gate re-armed.
