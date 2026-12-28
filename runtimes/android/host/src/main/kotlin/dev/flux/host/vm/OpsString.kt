@@ -58,9 +58,26 @@ internal fun stepStrConcat(
     regs: Array<FluxValue>,
     off: UInt,
     strings: StringResolver,
+    allocated: AllocationCounter,
 ): StepResult {
     val x = requireStr(regs[instr.u8(1)], off)
     val y = requireStr(regs[instr.u8(2)], off)
+    // The join materializes real text (the table resolver caches it) — charge
+    // the resolved byte lengths, word-rounded like the oracle, BEFORE the
+    // concat allocates (ADR-0060): an uncharged `x = x + x` loop doubles the
+    // cached text per instruction.
+    val xBytes = strings.resolve(x).toByteArray(Charsets.UTF_8).size
+    val yBytes = strings.resolve(y).toByteArray(Charsets.UTF_8).size
+    val wordRounded: (Int) -> Long = { bytes -> (bytes + 7L) / 8L * 8L }
+    val xCharge = wordRounded(xBytes)
+    val yCharge = wordRounded(yBytes)
+    val joinCharge = wordRounded(xBytes + yBytes)
+    if (allocated.add(xCharge) ||
+        allocated.add(yCharge) ||
+        allocated.add(joinCharge)
+    ) {
+        throw VmError(VmErrorKind.MEMORY_EXHAUSTED, off)
+    }
     val resultId = strings.concat(x, y)
     regs[instr.u8(0)] = FluxValue.StrVal(resultId)
     return StepResult.Proceed
@@ -71,9 +88,16 @@ internal fun stepToString(
     instr: Instruction,
     regs: Array<FluxValue>,
     strings: StringResolver,
+    allocated: AllocationCounter,
 ): StepResult {
     val src = instr.u8(1)
     val rendered = renderToString(regs[src], strings)
+    // The intern caches the rendered text — charge its word-rounded bytes
+    // (ADR-0060), mirroring the oracle's `TO_STRING` charge.
+    val bytes = rendered.toByteArray(Charsets.UTF_8).size.toLong()
+    if (allocated.add((bytes + 7) / 8 * 8)) {
+        throw VmError(VmErrorKind.MEMORY_EXHAUSTED, instr.offset)
+    }
     regs[instr.u8(0)] = FluxValue.StrVal(strings.intern(rendered))
     return StepResult.Proceed
 }
