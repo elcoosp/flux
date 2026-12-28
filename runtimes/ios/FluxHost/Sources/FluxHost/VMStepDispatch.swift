@@ -87,9 +87,9 @@ extension FluxBytecodeVM {
         case .isNull:
             return stepIsNull(instr, regs: &regs)
         case .recordEq:
-            return try stepRecordEq(instr, regs: &regs)
+            return try stepRecordEq(instr, regs: &regs, allocated: &allocated)
         case .strIntern, .strEq, .strLen, .strConcat, .toString:
-            return try stepStringOps(op, instr, regs: &regs, stringTable: &stringTable)
+            return try stepStringOps(op, instr, regs: &regs, stringTable: &stringTable, allocated: &allocated)
         case .allocRecord, .getField, .setField:
             return try stepRecordOps(op, instr, regs: &regs, allocated: &allocated)
         case .allocList, .listPush, .listGet, .listLen:
@@ -97,9 +97,9 @@ extension FluxBytecodeVM {
         case .listConcat:
             return try stepListOps(op, instr, regs: &regs, allocated: &allocated)
         case .listInsert, .listRemove:
-            return try stepListInsertRemove(op, instr, regs: &regs)
+            return try stepListInsertRemove(op, instr, regs: &regs, allocated: &allocated)
         case .listClear, .listRemoveItem:
-            return try stepListClearRemoveItem(op, instr, regs: &regs)
+            return try stepListClearRemoveItem(op, instr, regs: &regs, allocated: &allocated)
         case .callCap:
             return try stepCallCap(instr, regs: &regs, signals: &signals,
                                    capRegistry: capRegistry, permissions: permissions)
