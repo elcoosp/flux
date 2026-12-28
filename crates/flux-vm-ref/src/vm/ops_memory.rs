@@ -2,11 +2,18 @@
 //! `GET_FIELD`, `SET_FIELD`, `EXTRACT_FIELD`, `RECORD_EQ`) and list operations
 //! (`ALLOC_LIST` … `LIST_REMOVE_ITEM`). Split out of the former monolithic
 //! `exec_tail` dispatch (FLUX-088); every arm body is verbatim.
+//!
+//! Every arm that *materializes* a value — each `Value::clone`, plus the
+//! slots `ALLOC_RECORD`/`ALLOC_LIST` reserve — charges the per-dispatch
+//! allocation pool first (Appendix E §E.6 `MemoryExhausted`, ADR-0060), so a
+//! program inside its gas budget cannot exhaust memory by growing containers
+//! (`LIST_PUSH r0, r0` doubles the list per instruction).
 
 use flux_syntax::opcode::Opcode;
 use flux_syntax::{PropIdx, Value};
 
 use super::expect::{expect_list, expect_list_index, expect_lists, expect_records};
+use super::memory_pool::AllocationPool;
 use crate::decode::Instruction;
 use crate::error::{VmError, VmErrorKind};
 
@@ -18,11 +25,18 @@ pub(crate) fn step(
     instr: &Instruction,
     regs: &mut [Value; 16],
     off: u32,
+    pool: &mut AllocationPool,
 ) -> Result<(), VmError> {
     match op {
         Opcode::AllocRecord => {
             let dst = usize::from(instr.u8(0));
             let count = usize::from(instr.u16(1));
+            // Charge the reserved slots before allocating (ADR-0060; mirrors
+            // the Kotlin host's `field_count * 8` charge).
+            pool.charge(
+                u64::from(instr.u16(1)) * super::memory_pool::WORD_BYTES,
+                off,
+            )?;
             // Reserve capacity only; fields are upserted by canonical
             // `PropIdx` via `SET_FIELD` (see `set_field`). Records are
             // keyed by `PropIdx`, not position, matching the wire layout.
@@ -32,28 +46,41 @@ pub(crate) fn step(
         Opcode::GetField => {
             let dst = usize::from(instr.u8(0));
             let idx = instr.u16(1);
+            pool.charge_value(&regs[usize::from(instr.u8(3))], off)?;
             let obj = regs[usize::from(instr.u8(3))].clone();
-            let field = get_field(obj, idx, off)?;
+            let field = get_field(obj, idx, off, pool)?;
             regs[dst] = field;
         }
         Opcode::SetField => {
             let obj = usize::from(instr.u8(0));
             let idx = instr.u16(1);
+            pool.charge_value(&regs[usize::from(instr.u8(3))], off)?;
             let val = regs[usize::from(instr.u8(3))].clone();
             set_field(&mut regs[obj], idx, val, off)?;
         }
         Opcode::RecordEq => {
+            pool.charge_value(&regs[usize::from(instr.u8(1))], off)?;
+            pool.charge_value(&regs[usize::from(instr.u8(2))], off)?;
             let a = regs[usize::from(instr.u8(1))].clone();
             let b = regs[usize::from(instr.u8(2))].clone();
             let (x, y) = expect_records(a, b, off)?;
             regs[usize::from(instr.u8(0))] = Value::Bool(x == y);
         }
         Opcode::AllocList => {
+            // Charge the reserved capacity before allocating (ADR-0060;
+            // mirrors the Kotlin host's `cap * 8` charge).
+            pool.charge(
+                u64::from(instr.u16(1)) * super::memory_pool::WORD_BYTES,
+                off,
+            )?;
             let cap = instr.u16(1);
             regs[usize::from(instr.u8(0))] = Value::List(Vec::with_capacity(usize::from(cap)));
         }
         Opcode::ListPush => {
             let list = usize::from(instr.u8(0));
+            // Charge the pushed value's deep size before cloning it into the
+            // container — the `LIST_PUSH r0, r0` doubling vector (ADR-0060).
+            pool.charge_value(&regs[usize::from(instr.u8(1))], off)?;
             let val = regs[usize::from(instr.u8(1))].clone();
             match &mut regs[list] {
                 Value::List(items) => items.push(val),
@@ -62,15 +89,22 @@ pub(crate) fn step(
         }
         Opcode::ListGet => {
             let dst = usize::from(instr.u8(0));
+            pool.charge_value(&regs[usize::from(instr.u8(1))], off)?;
             let (items, i) =
                 expect_list_index(regs[usize::from(instr.u8(1))].clone(), instr.u8(2), off)?;
+            pool.charge_value(&items[i], off)?;
             regs[dst] = items[i].clone();
         }
         Opcode::ListLen => {
+            pool.charge_value(&regs[usize::from(instr.u8(1))], off)?;
             let items = expect_list(regs[usize::from(instr.u8(1))].clone(), off)?;
             regs[usize::from(instr.u8(0))] = Value::Int(items.len() as i64);
         }
         Opcode::ListConcat => {
+            // The concat materializes a fresh list of `words(a) + words(b)`
+            // nodes — charge both operands before cloning (ADR-0060).
+            pool.charge_value(&regs[usize::from(instr.u8(1))], off)?;
+            pool.charge_value(&regs[usize::from(instr.u8(2))], off)?;
             let a = regs[usize::from(instr.u8(1))].clone();
             let b = regs[usize::from(instr.u8(2))].clone();
             let (a, b) = expect_lists(a, b, off)?;
@@ -83,6 +117,7 @@ pub(crate) fn step(
             // oracle read positions 2/3/1, one past the 3-byte operand
             // window, panicking on any compiled insert.
             let idx = usize::from(instr.u8(1));
+            pool.charge_value(&regs[usize::from(instr.u8(2))], off)?;
             let val = regs[usize::from(instr.u8(2))].clone();
             let list = usize::from(instr.u8(0));
             match &mut regs[list] {
@@ -119,6 +154,7 @@ pub(crate) fn step(
         }
         Opcode::ListRemoveItem => {
             let list = usize::from(instr.u8(0));
+            pool.charge_value(&regs[usize::from(instr.u8(1))], off)?;
             let val = regs[usize::from(instr.u8(1))].clone();
             match &mut regs[list] {
                 Value::List(items) => {
@@ -135,7 +171,15 @@ pub(crate) fn step(
 }
 
 /// `GET_FIELD`/`EXTRACT_FIELD` shared read path.
-pub(crate) fn get_field(obj: Value, idx: u16, off: u32) -> Result<Value, VmError> {
+///
+/// Charges the materialized field value against `pool` (the caller has
+/// already charged the record clone it passed in).
+pub(crate) fn get_field(
+    obj: Value,
+    idx: u16,
+    off: u32,
+    pool: &mut AllocationPool,
+) -> Result<Value, VmError> {
     if let Value::Null = obj {
         return Err(VmError::at(VmErrorKind::NullDereference, off));
     }
@@ -149,11 +193,13 @@ pub(crate) fn get_field(obj: Value, idx: u16, off: u32) -> Result<Value, VmError
             // host reads by — otherwise readers miss the field entirely
             // (FLUX-072 #4).
             let key = PropIdx::from(idx);
-            fields
+            let found = fields
                 .iter()
                 .find(|(k, _)| *k == key)
                 .map(|(_, v)| v.clone())
-                .ok_or_else(|| VmError::at(VmErrorKind::IndexOutOfBounds, off))
+                .ok_or_else(|| VmError::at(VmErrorKind::IndexOutOfBounds, off))?;
+            pool.charge_value(&found, off)?;
+            Ok(found)
         }
         _ => Err(VmError::at(VmErrorKind::TypeMismatch, off)),
     }
