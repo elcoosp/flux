@@ -7,6 +7,7 @@ use flux_syntax::Value;
 use flux_syntax::opcode::Opcode;
 
 use super::expect::truthy;
+use super::memory_pool::{AllocationPool, WORD_BYTES};
 use crate::decode::Instruction;
 use crate::error::{VmError, VmErrorKind};
 
@@ -22,6 +23,7 @@ pub(crate) fn jump(
     next_index: usize,
     regs: &[Value; 16],
     off: u32,
+    pool: &mut AllocationPool,
 ) -> Result<Option<usize>, VmError> {
     match op {
         Opcode::Jump => Ok(Some(jump_target(instr, next_index, offsets, instr.i32(0))?)),
@@ -34,6 +36,8 @@ pub(crate) fn jump(
             Ok(None)
         }
         Opcode::MatchTag => {
+            // The scrutinee clone materializes its deep size (ADR-0060).
+            pool.charge_value(&regs[usize::from(instr.u8(0))], off)?;
             let val = regs[usize::from(instr.u8(0))].clone();
             let tag = instr.u32(1);
             let mut matched = false;
@@ -53,28 +57,40 @@ pub(crate) fn jump(
 
 /// `LOAD_INT_CONST`/`LOAD_FLOAT_CONST`/`LOAD_BOOL_CONST`/`LOAD_STR_CONST`/
 /// `LOAD_NULL`/`MOV`/`NOP`.
+///
+/// Every materialization charges the pool (ADR-0060): the `LOAD_*` family
+/// writes a fresh scalar (one word), `MOV` clones the source's deep size.
 pub(crate) fn loads(
     op: Opcode,
     instr: &Instruction,
     regs: &mut [Value; 16],
+    off: u32,
+    pool: &mut AllocationPool,
 ) -> Result<(), VmError> {
     match op {
         Opcode::LoadIntConst => {
+            pool.charge(WORD_BYTES, off)?;
             regs[usize::from(instr.u8(0))] = Value::Int(instr.i64(1));
         }
         Opcode::LoadFloatConst => {
+            pool.charge(WORD_BYTES, off)?;
             regs[usize::from(instr.u8(0))] = Value::Float(instr.f64(1));
         }
         Opcode::LoadBoolConst => {
+            pool.charge(WORD_BYTES, off)?;
             regs[usize::from(instr.u8(0))] = Value::Bool(instr.u8(1) != 0);
         }
         Opcode::LoadStrConst => {
+            pool.charge(WORD_BYTES, off)?;
             regs[usize::from(instr.u8(0))] = Value::Str(instr.u32(1));
         }
         Opcode::LoadNull => {
+            pool.charge(WORD_BYTES, off)?;
             regs[usize::from(instr.u8(0))] = Value::Null;
         }
         Opcode::Mov => {
+            // The copy materializes the source's deep size (ADR-0060).
+            pool.charge_value(&regs[usize::from(instr.u8(1))], off)?;
             let val = regs[usize::from(instr.u8(1))].clone();
             regs[usize::from(instr.u8(0))] = val;
         }
