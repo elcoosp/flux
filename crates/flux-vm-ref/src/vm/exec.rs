@@ -7,6 +7,7 @@ use flux_syntax::{StringTable, Value};
 
 use super::capability::CapabilityRegistry;
 use super::interp::{ControlFlow, InterpCtx, exec_tail};
+use super::memory_pool::AllocationPool;
 use super::signals::SignalStore;
 use super::state::{RunResult, SuspendState, VmOutcome};
 use crate::decode::decode_program;
@@ -70,6 +71,7 @@ pub fn run_resumable_with_registry(
         signals,
         strings,
         registry,
+        pool: AllocationPool::new(),
     };
     match exec_tail(&program, &offsets, 0, &mut regs, &mut gas, &mut ctx)? {
         ControlFlow::Halt => Ok(finish(regs, gas, signals)),
@@ -126,7 +128,11 @@ pub fn resume_with_registry(
     value: Value,
     registry: &CapabilityRegistry,
 ) -> Result<RunResult, VmError> {
+    // The fresh dispatch's pool exists before the fold so the captured-signal
+    // copies it materializes are charged against it (ADR-0060).
+    let mut pool = AllocationPool::new();
     for (id, v) in &state.signals {
+        pool.charge_value(v, 0)?;
         signals.write(*id, v.clone());
     }
     let program = decode_program(&state.program)?;
@@ -151,6 +157,7 @@ pub fn resume_with_registry(
         signals,
         strings,
         registry,
+        pool,
     };
     match exec_tail(
         &program,
@@ -253,6 +260,7 @@ pub fn run_with_registry(
         signals,
         strings,
         registry,
+        pool: AllocationPool::new(),
     };
     match exec_tail(&program, &offsets, 0, &mut regs, &mut gas, &mut ctx)? {
         ControlFlow::Halt => {
