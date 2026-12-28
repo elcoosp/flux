@@ -184,6 +184,29 @@ final class GapG2MemoryCapTests: XCTestCase {
         let result = executor.dispatch(bytecode: small, closure: closure, payload: .null)
         XCTAssertNil(result.error)
     }
+
+    /// ADR-0060 (roadmap §2.0.6): `LIST_PUSH r0, r0` doubles the list's deep
+    /// size per instruction; the pool faults the 21st push (8 × (2²¹−1)
+    /// charged ≥ the 16 MB pool) instead of exhausting device memory. Mirrors
+    /// the `memory_pool_self_push_doubling` ISA vector and the Kotlin
+    /// `RuntimeFixesTest` pin.
+    @MainActor
+    func testSelfPushDoublingErrorsMemoryExhausted() async {
+        // ALLOC_LIST r0, 0 ; 24× LIST_PUSH r0, r0 ; HALT (unreached).
+        var big: [UInt8] = [0x80, 0x00, 0x00, 0x00]
+        for _ in 0..<24 {
+            big += [0x81, 0x00, 0x00] // LIST_PUSH r0, r0
+        }
+        big += [0x00]
+        let closure = ClosureRef(
+            hash: Array(repeating: 0, count: 8),
+            bytecodeOffset: 0, bytecodeLen: UInt16(big.count),
+            signalCount: 0, signals: [], span: FluxSpan(fileId: 0, start: 0, end: 0), excerpt: nil
+        )
+        let executor = FluxExecutor(graph: SignalGraph(), registry: gapRegistry())
+        let result = executor.dispatch(bytecode: big, closure: closure, payload: .null)
+        XCTAssertEqual(result.error?.kind, .memoryExhausted)
+    }
 }
 
 // MARK: - G3: real STR_LEN / STR_CONCAT
