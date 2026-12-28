@@ -6,6 +6,7 @@ use flux_syntax::Value;
 use flux_syntax::opcode::Opcode;
 
 use super::expect::{expect_float, expect_floats, expect_int};
+use super::memory_pool::AllocationPool;
 use crate::decode::Instruction;
 use crate::error::{VmError, VmErrorKind};
 
@@ -16,8 +17,14 @@ pub(crate) fn int_arith(
     instr: &Instruction,
     regs: &mut [Value; 16],
     off: u32,
+    pool: &mut AllocationPool,
 ) -> Result<(), VmError> {
     let dst = usize::from(instr.u8(0));
+    // Operand clones materialize their deep size (ADR-0060) — charge both
+    // before cloning, including the type-confused case where a register
+    // holds a container the arith op will reject.
+    pool.charge_value(&regs[usize::from(instr.u8(1))], off)?;
+    pool.charge_value(&regs[usize::from(instr.u8(2))], off)?;
     let a = regs[usize::from(instr.u8(1))].clone();
     let b = regs[usize::from(instr.u8(2))].clone();
     let (x, y) = super::expect::expect_ints(a, b, off)?;
@@ -48,8 +55,10 @@ pub(crate) fn neg_int(
     instr: &Instruction,
     regs: &mut [Value; 16],
     off: u32,
+    pool: &mut AllocationPool,
 ) -> Result<(), VmError> {
     let dst = usize::from(instr.u8(0));
+    pool.charge_value(&regs[usize::from(instr.u8(1))], off)?;
     let v = expect_int(regs[usize::from(instr.u8(1))].clone(), off)?;
     // Audit fix: `i64::MIN.wrapping_neg()` is `i64::MIN` under
     // two's-complement, matching the wrapping_add/sub/mul policy
@@ -65,8 +74,11 @@ pub(crate) fn float_arith(
     instr: &Instruction,
     regs: &mut [Value; 16],
     off: u32,
+    pool: &mut AllocationPool,
 ) -> Result<(), VmError> {
     let dst = usize::from(instr.u8(0));
+    pool.charge_value(&regs[usize::from(instr.u8(1))], off)?;
+    pool.charge_value(&regs[usize::from(instr.u8(2))], off)?;
     let a = regs[usize::from(instr.u8(1))].clone();
     let b = regs[usize::from(instr.u8(2))].clone();
     let (x, y) = expect_floats(a, b, off)?;
@@ -86,8 +98,10 @@ pub(crate) fn neg_float(
     instr: &Instruction,
     regs: &mut [Value; 16],
     off: u32,
+    pool: &mut AllocationPool,
 ) -> Result<(), VmError> {
     let dst = usize::from(instr.u8(0));
+    pool.charge_value(&regs[usize::from(instr.u8(1))], off)?;
     let v = expect_float(regs[usize::from(instr.u8(1))].clone(), off)?;
     regs[dst] = Value::Float(-v);
     Ok(())
@@ -98,8 +112,10 @@ pub(crate) fn int_to_float(
     instr: &Instruction,
     regs: &mut [Value; 16],
     off: u32,
+    pool: &mut AllocationPool,
 ) -> Result<(), VmError> {
     let dst = usize::from(instr.u8(0));
+    pool.charge_value(&regs[usize::from(instr.u8(1))], off)?;
     let v = expect_int(regs[usize::from(instr.u8(1))].clone(), off)?;
     regs[dst] = Value::Float(v as f64);
     Ok(())
@@ -110,8 +126,10 @@ pub(crate) fn float_to_int(
     instr: &Instruction,
     regs: &mut [Value; 16],
     off: u32,
+    pool: &mut AllocationPool,
 ) -> Result<(), VmError> {
     let dst = usize::from(instr.u8(0));
+    pool.charge_value(&regs[usize::from(instr.u8(1))], off)?;
     let v = expect_float(regs[usize::from(instr.u8(1))].clone(), off)?;
     regs[dst] = Value::Int(v as i64);
     Ok(())
