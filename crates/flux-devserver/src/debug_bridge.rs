@@ -98,7 +98,12 @@ pub fn enrich(event: &TelemetryEvent, map: &SourceMap) -> EnrichedTelemetryEvent
 /// the host `Hello` and re-broadcasts it to every connected DevTools client).
 mod router;
 
+/// The WebSocket accept loop (the bridge's only I/O path); split from
+/// `router.rs` under FLUX-088 so the routing core stays pure.
+mod serve;
+
 #[cfg(test)]
 mod tests;
 
-pub use router::{DEFAULT_DEVTOOLS_PORT, DevToolsRouter, serve_devtools};
+pub use router::DevToolsRouter;
+pub use serve::{DEFAULT_DEVTOOLS_PORT, serve_devtools};
