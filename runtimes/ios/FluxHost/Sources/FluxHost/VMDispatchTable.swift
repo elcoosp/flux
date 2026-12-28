@@ -94,7 +94,7 @@ extension FluxBytecodeVM {
             case opcodeIndex[.strIntern, default: -1], opcodeIndex[.strEq, default: -1],
                  opcodeIndex[.strLen, default: -1], opcodeIndex[.strConcat, default: -1],
                  opcodeIndex[.toString, default: -1]:
-                _ = try stepStringOps(instr.opcode, instr, regs: &regs, stringTable: &stringTable)
+                _ = try stepStringOps(instr.opcode, instr, regs: &regs, stringTable: &stringTable, allocated: &allocated)
             case opcodeIndex[.jump, default: -1], opcodeIndex[.condJump, default: -1],
                  opcodeIndex[.condJumpNot, default: -1], opcodeIndex[.matchTag, default: -1]:
                 let step = try stepJumpOps(instr.opcode, instr, regs: &regs, nextIP: nextIP, offsets: offsets)
@@ -136,9 +136,9 @@ extension FluxBytecodeVM {
             case opcodeIndex[.isNull, default: -1]:
                 _ = stepIsNull(instr, regs: &regs)
             case opcodeIndex[.listInsert, default: -1], opcodeIndex[.listRemove, default: -1]:
-                _ = try stepListInsertRemove(instr.opcode, instr, regs: &regs)
+                _ = try stepListInsertRemove(instr.opcode, instr, regs: &regs, allocated: &allocated)
             case opcodeIndex[.listClear, default: -1], opcodeIndex[.listRemoveItem, default: -1]:
-                _ = try stepListClearRemoveItem(instr.opcode, instr, regs: &regs)
+                _ = try stepListClearRemoveItem(instr.opcode, instr, regs: &regs, allocated: &allocated)
             default:
                 fatalError("unknown opcode tag \(tag)")
             }
