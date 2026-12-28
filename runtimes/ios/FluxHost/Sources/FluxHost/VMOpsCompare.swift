@@ -115,10 +115,17 @@ extension FluxBytecodeVM {
     /// `RECORD_EQ` (structural equality over canonical prop indices).
     static func stepRecordEq(
         _ instr: Instruction,
-        regs: inout [FluxValue]
+        regs: inout [FluxValue],
+        allocated: inout UInt64
     ) throws -> VMStep {
         let reg = { (r: UInt8) -> FluxValue in regs[Int(r)] }
         let dst = instr.u8(0)
+        // Structural equality traverses both records' deep sizes (ADR-0060).
+        allocated &+= (VMAllocationPool.valueWords(reg(instr.u8(1)))
+            + VMAllocationPool.valueWords(reg(instr.u8(2)))) &* VMAllocationPool.wordBytes
+        if allocated > allocationBudget {
+            throw VmError.memoryExhausted(offset: instr.offset)
+        }
         let x = try requireRecord(reg(instr.u8(1)), at: instr.offset)
         let y = try requireRecord(reg(instr.u8(2)), at: instr.offset)
         regs[Int(dst)] = .bool(recordsEqual(x, y))
