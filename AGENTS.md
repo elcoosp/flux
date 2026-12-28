@@ -66,7 +66,7 @@ divergence:
 | Platform | Dev rendering tier |
 |---|---|
 | Android | Declarative. `ShadowTreeRenderer` composes; `DirtyReconciler.reconcileDirty` touches only `dependents[S]`. |
-| iOS | **Still imperative.** `adapters/ui-swift/Sources/FluxUIKit` is a UIKit kit (`Text`→`UILabel`, `Image`→`UIImageView`, `Router`→`UINavigationController`); `ShadowTreeReconciler` keeps a parallel tree of live view objects it owns and mutates via `adapter.create()`/`destroy()`; `FluxHostController`/`FluxAppMain` mount a real `UIView` tree. 20 files import UIKit; effectively none import SwiftUI. |
+| iOS | **Still imperative in production.** `adapters/ui-swift/Sources/FluxUIKit` is a UIKit kit (`Text`→`UILabel`, `Image`→`UIImageView`, `Router`→`UINavigationController`); `ShadowTreeReconciler` keeps a parallel tree of live view objects it owns and mutates via `adapter.create()`/`destroy()`; `FluxHostController`/`FluxAppMain` mount a real `UIView` tree. 20 files import UIKit; the one SwiftUI import is the ADR-0048 Phase-1 measurement spike (`DeclarativeTierTextAdapter.swift`), which the `AdapterRegistry` builds **only** when `declarativeTextTier: true` — it is not installed by default and ships no user-facing behavior change. |
 
 This is exactly the "dev implementation: imperative, drives UIView/View
 directly" model called superseded above — still live on iOS.
@@ -75,12 +75,19 @@ Consequently the iOS doc comments *accurately describe the code that exists
 today* and intentionally still say "UIView tree". Do **not** rewrite them to
 claim a SwiftUI/declarative implementation that does not exist — that would make
 the docs lie about the code. Whether iOS *should* be ported at all is an open
-question gated on measurement, not a settled decision — see **ADR-0048**. There is
-currently no render-perf test on either platform, so the §3.10 "native view
-mutation < 3 ms" budget is unverified everywhere and the UIKit-vs-SwiftUI tradeoff
-is unmeasured. Do not start that port on doctrine alone; run ADR-0048's Phase 0/1
-first. If the port lands, update those comments and this section in the same
-change. Both kits remain adapter **contract version 1**, and the props contract
+question gated on measurement, not a settled decision — see **ADR-0048**. The
+measurement infrastructure ADR-0048 requires has landed: the FLUX-066
+render-perf harness measures the real `reconcileDirty` on both hosts against
+the §3.10 "native view mutation < 3 ms" budget (CI-enforced via
+`perf-harness.yml`), the Phase-1 declarative spike exists behind the
+`declarativeTextTier` registry flag, and the Phase-2 port-or-ratify gate is
+executable (`crates/flux-perf-harness/src/adr48.rs`, recorded verdict artifact
+re-verified fail-closed). The **call itself remains open**: both iOS legs skip
+on a simulator by design (physical-device budget), so no recorded verdict
+exists yet. Do not start the port on doctrine alone; a physical-device
+collection run must produce `adr48-verdict.json`, and ADR-0048's status plus
+this section flip in the same change that lands those numbers. If the port
+lands, update the iOS comments and this section in the same change. Both kits remain adapter **contract version 1**, and the props contract
 (§3.2 derived indices, degrade-to-default) already holds on both platforms.
 
 ### 0.3 Repository map
