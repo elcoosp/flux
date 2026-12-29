@@ -38,6 +38,8 @@ public struct AdapterRegistry {
             "Row": { AnyFluxAdapter(RowAdapter(executor: $0)) },
             "TextInput": { AnyFluxAdapter(TextInputAdapter(executor: $0)) },
             "Image": { AnyFluxAdapter(ImageAdapter(executor: $0)) },
+            // FLUX-093 vector icon primitive (roadmap §4 media & input).
+            "Icon": { AnyFluxAdapter(IconAdapter(executor: $0)) },
             "Router": { AnyFluxAdapter(RouterAdapter(executor: $0)) },
             "Screen": { AnyFluxAdapter(ScreenAdapter(executor: $0)) },
             // FLUX-037 layout primitives.
