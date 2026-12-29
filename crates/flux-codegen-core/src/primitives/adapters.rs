@@ -77,6 +77,13 @@ const HOST_ADAPTERS: &[HostAdapterSpec] = &[
         kotlin_adapter: Some("ImageAdapter"),
         swift_adapter: Some("ImageAdapter"),
     },
+    // FLUX-093: the vector icon primitive (roadmap §4 media & input). Both
+    // dev kits carry an `IconAdapter` (system symbol / material icon).
+    HostAdapterSpec {
+        flux_name: "Icon",
+        kotlin_adapter: Some("IconAdapter"),
+        swift_adapter: Some("IconAdapter"),
+    },
     HostAdapterSpec {
         flux_name: "Button",
         kotlin_adapter: Some("ButtonAdapter"),
