@@ -15,7 +15,7 @@
     <img src="https://img.shields.io/badge/Hot%20Reload-Binary%20Patches-FF4500?style=flat-square" alt="Hot Reload"/>
     <img src="https://img.shields.io/badge/Crates-16-6F4E37?style=flat-square" alt="Crates"/>
     <img src="https://img.shields.io/badge/Code-99k%20LOC-9CF?style=flat-square" alt="Lines of code"/>
-    <img src="https://img.shields.io/badge/Stdlib-28%20Components-228B22?style=flat-square" alt="Stdlib"/>
+    <img src="https://img.shields.io/badge/Stdlib-33%20Components-228B22?style=flat-square" alt="Stdlib"/>
     <img src="https://img.shields.io/badge/ISA%20Vectors-92%20Golden-00BFFF?style=flat-square" alt="ISA vectors"/>
     <img src="https://img.shields.io/badge/ADRs-39%20MADR-blueviolet?style=flat-square" alt="ADRs"/>
     <img src="https://img.shields.io/badge/Testing-nextest%20%2B%20proptest%20%2B%20insta-brightgreen?style=flat-square" alt="Testing"/>
@@ -81,7 +81,7 @@ so the two paths are verified, not assumed.
 - **SolidJS-style reactivity** — assignments to state signals propagate through a fine-grained
   dependency graph; `$binding` two-way bindings for text inputs.
 - **Navigation** built in: `Router` / `Screen` / `RouterNav` with named routes.
-- **28-component standard library** — `Text`, `Button`, `Column`, `Row`, `Stack`, `Grid`,
+- **33-component standard library** — `Text`, `Button`, `Column`, `Row`, `Stack`, `Grid`,
   `ScrollView`, `TextField`, `TextInput`, `Toggle`, `Switch`, `Slider`, `Picker`,
   `DatePicker`, `Image`, `Modal`, `Sheet`, `Dialog`, `SafeArea`, `Spacer`, and more — plus
   `prelude`, `traits`, and capability modules.
