@@ -47,6 +47,7 @@ pub use error_frame::{
     CorpusFrame, HostDecoder, ReferenceDecoder, Rejection, WireErrorKind,
     assert_error_frame_parity, default_corpus,
 };
+pub use harness::tap::{TapError, TapReport};
 pub use harness::{
     ComponentUnderTest, InteractionOutcome, RenderError, render_component, run_tap,
     signal_after_tap,
