@@ -8,6 +8,51 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Stdlib `Icon` primitive — vector, themed (roadmap §4 Phase 2 / FLUX-093) — `[verified]`
+- **The one Phase-2 media noun no ledger row ever covered.** The roadmap's
+  "Media & input" bullet lists `Icon` (vector, themed) beside `Image`; the
+  issue ledger routed it to FLUX-043's theming work in FLUX-039's
+  Out-of-Scope note, but FLUX-043 shipped only the design-token table
+  (`Color`/`Font` ADTs + native theme extensions) — no `Icon` component
+  existed anywhere (proven-undone: zero occurrences in `stdlib/`, the codegen
+  registry, both adapter kits, and both host runtimes). A Flux app could not
+  express a themed vector icon.
+  - `stdlib/icon.flux` — `compo Icon(name, size, color, label)`; `label` is
+    the a11y contract (FLUX-044 from day one). Seeded in the checker prelude
+    and advertised in `stdlib/prelude.flux` (both kits land together, so the
+    advertising gate is satisfied at landing — stdlib is now 33 files).
+  - **Shared icon-glyph table** (`crates/flux-codegen-core/src/primitives/
+    icons.rs`): one declarative source mapping platform-agnostic names
+    (`"star"`, `"settings"`, …) to SF Symbols and material-icons-core
+    vectors, mirroring the FLUX-043 token-table pattern; unknown names
+    degrade to the table default on both platforms (Appendix F, never a
+    crash). Pinned by `icons.rs` unit tests.
+  - Registry row + `HostAdapterSpec` row in `flux-codegen-core` (the
+    `registry_covers_every_prelude_primitive` /
+    `registry_has_no_unknown_entries` guards extended) and the new
+    `Backend::icon_expr` hook: Swift emits `Image(systemName:)`
+    (+ `.accessibilityLabel`), Kotlin emits Compose's `Icon(imageVector:)`
+    (+ `contentDescription`). A dynamic `name` expression keeps the runtime
+    expression on Swift (SF Symbols resolve at runtime) and degrades to the
+    static default vector on Kotlin (material icons are compile-time values) —
+    both pinned by backend unit tests.
+  - **Dev adapter kits**: `IconAdapter` on Kotlin (JVM-testable,
+    `adapters/ui-kotlin`) and Swift (`adapters/ui-swift`, SF Symbol
+    `UIImageView`), registered in `FluxUiKit.adapters` /
+    `AdapterRegistry.byName` in the generator's order; both read
+    `name`/`size`/`color`/`label` through the derived FNV prop indices and
+    `scripts/check-stdlib-props.py` audits the contract green.
+  - **Parity**: the Swift recognizer folds `Image(systemName:)` back to the
+    `Icon` surface by its argument label (the file-image spelling
+    `Image(uiImage:)` keeps the `Image` surface), so dev/release trees compare
+    equal; `flux_093_icon_pins_dev_release_mapping` pins it (RED first — the
+    test failed `unbound name Icon` before any implementation, quoting the
+    roadmap §4 line it pins).
+  - Consumer: `examples/gallery` renders a themed `Icon` row; the headless
+    fixture asserts `Icon` in the real dev shadow tree and
+    `crates/flux-cli/tests/gallery_showcase.rs` extends the Phase-2 family
+    sweep (`cargo run -p flux-cli -- test --root examples/gallery` → `PASS`).
+
 ### Showcase apps — `examples/gallery`, the Phase-2 stdlib showcase (roadmap §10 Phase 8 / FLUX-036 slice 1) — `[verified]`
 - **FLUX-036's showcase-app deliverable, landed as code.** The issue's
   state-management and app-i18n guides shipped in August 2026, but its third
