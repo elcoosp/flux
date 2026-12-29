@@ -36,7 +36,7 @@ jobs:
       - name: Emit Swift + Kotlin code for stdlib examples
         run: |
           source $HOME/.cargo/env 2>/dev/null || true
-          for example in counter todo router; do
+          for example in counter todo router gallery; do
             ./target/release/flux build ios --root examples/$example
             ./target/release/flux build android --root examples/$example
             # T-405 acceptance bar: generated output must be non-empty.
@@ -63,7 +63,7 @@ jobs:
       - name: Emit and typecheck Swift
         run: |
           source $HOME/.cargo/env
-          for example in counter todo router; do
+          for example in counter todo router gallery; do
             ./target/release/flux build ios --root examples/$example
             swiftc -typecheck examples/$example/platforms/ios/Generated/*.swift || {
               echo "swiftc typecheck failed for $example"
@@ -125,7 +125,7 @@ jobs:
       - name: Emit and typecheck Kotlin
         run: |
           source $HOME/.cargo/env
-          for example in counter todo router; do
+          for example in counter todo router gallery; do
             ./target/release/flux build android --root examples/$example
             kt_files=$(find examples/$example/platforms/android/Generated -name '*.kt' -print0)
             android_jar="$ANDROID_HOME/platforms/android-37/android.jar"
