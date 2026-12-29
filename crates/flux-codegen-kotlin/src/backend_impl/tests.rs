@@ -94,3 +94,51 @@ fn assert_no_bare_quote(body: &str) {
         i += 1;
     }
 }
+
+#[test]
+fn icon_literal_resolves_to_the_material_vector_spelling() {
+    // FLUX-093: the shared glyph table resolves `settings` → the fully
+    // qualified material-icons-core vector, so generated files compile
+    // standalone (no extra import) and the parity recognizer sees one `Icon(`
+    // view call.
+    let out = <Kotlin as Backend>::icon_expr(
+        flux_codegen_core::primitives::IconSource::Literal(
+            flux_codegen_core::primitives::icon_glyph("settings")
+                .expect("settings is in the shared glyph table"),
+        ),
+        None,
+    );
+    assert_eq!(
+        out,
+        "Icon(imageVector = androidx.compose.material.icons.Icons.Filled.Settings, contentDescription = null)"
+    );
+}
+
+#[test]
+fn icon_dynamic_name_degrades_to_the_default_vector() {
+    // Material icons are compile-time vectors: a runtime name cannot be
+    // mapped, so the backend degrades to the table default (Appendix F).
+    let out = <Kotlin as Backend>::icon_expr(
+        flux_codegen_core::primitives::IconSource::Dynamic("selectedIcon"),
+        None,
+    );
+    assert_eq!(
+        out,
+        "Icon(imageVector = androidx.compose.material.icons.Icons.Filled.Star, contentDescription = null)"
+    );
+}
+
+#[test]
+fn icon_label_emits_the_content_description() {
+    let out = <Kotlin as Backend>::icon_expr(
+        flux_codegen_core::primitives::IconSource::Literal(
+            flux_codegen_core::primitives::icon_glyph("play")
+                .expect("play is in the shared glyph table"),
+        ),
+        Some("\"Play\""),
+    );
+    assert_eq!(
+        out,
+        "Icon(imageVector = androidx.compose.material.icons.Icons.Filled.PlayArrow, contentDescription = \"Play\")"
+    );
+}
