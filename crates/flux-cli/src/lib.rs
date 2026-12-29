@@ -9,6 +9,7 @@
 //! * `flux lsp <file> [--types]` — parse + type-check diagnostics as JSON (FLUX-025).
 //! * `flux doc` — emit a JSON schema of the stdlib API.
 //! * `flux doctor` — environment health check.
+//! * `flux add <pkg> [--registry <url>] [--ref <name>]` — add a package from a Flux package registry (roadmap §9 Phase 7).
 //!
 //! All errors are reported through [`anyhow`] at the binary boundary; library
 //! code returns `Result<_, anyhow::Error>` only and never panics.
@@ -21,6 +22,7 @@
     unreachable_pub
 )]
 
+mod add;
 mod build;
 mod dev;
 mod doc;
@@ -133,6 +135,31 @@ pub enum Command {
         check: bool,
     },
 
+    /// Add a package from a Flux package registry (roadmap §9 Phase 7).
+    ///
+    /// Clones the registry with `git`, vendors the package's `.flux` sources
+    /// under `<root>/packages/<package>/`, and records the dependency pinned
+    /// to the cloned commit under `[dependencies]` in `flux.toml`. The dev
+    /// server and `flux build` compile vendored packages, and `use <package>`
+    /// resolves the package's entry module (`main.flux`).
+    Add {
+        /// Package name to add — a single identifier (letters, digits, `_`).
+        package: String,
+
+        /// Project root whose `flux.toml` records the dependency.
+        #[arg(long, default_value = ".")]
+        root: PathBuf,
+
+        /// Registry git URL. Overrides `[registry] url` in `flux.toml`.
+        #[arg(long)]
+        registry: Option<String>,
+
+        /// Branch or tag to clone (default: the registry's default branch).
+        /// The cloned commit is recorded as the dependency pin.
+        #[arg(long = "ref")]
+        pin: Option<String>,
+    },
+
     /// Emit a JSON schema of the stdlib API to stdout.
     Doc,
 
@@ -188,6 +215,12 @@ impl Platform {
 pub async fn run(command: Command) -> anyhow::Result<()> {
     match command {
         Command::Init { name } => init::run(&name),
+        Command::Add {
+            package,
+            root,
+            registry,
+            pin,
+        } => add::run(&package, &root, registry.as_deref(), pin.as_deref()),
         Command::Dev {
             root,
             ws_host,
