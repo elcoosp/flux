@@ -144,6 +144,14 @@ impl Backend for SwiftBackend {
     fn button_style(_: &str) -> &'static str {
         ""
     }
+
+    fn icon_expr(
+        _source: flux_codegen_core::primitives::IconSource<'_>,
+        _label: Option<&str>,
+    ) -> String {
+        String::new()
+    }
+
     fn text_field(_: &str, _: &str, _: &str) -> String {
         String::new()
     }
@@ -310,6 +318,14 @@ impl Backend for KotlinBackend {
     fn button_style(_: &str) -> &'static str {
         ""
     }
+
+    fn icon_expr(
+        _source: flux_codegen_core::primitives::IconSource<'_>,
+        _label: Option<&str>,
+    ) -> String {
+        String::new()
+    }
+
     fn text_field(_: &str, _: &str, _: &str) -> String {
         String::new()
     }
