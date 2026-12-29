@@ -2152,6 +2152,7 @@ dependencies = [
  "flux-ir",
  "flux-ir-serde",
  "flux-lsp",
+ "flux-parity",
  "flux-parser",
  "flux-syntax",
  "flux-types",
