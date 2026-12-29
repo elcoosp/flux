@@ -123,6 +123,16 @@ pub fn is_container(name: &str) -> bool {
     // set. Missing `Grid`/`SafeArea`/`Modal`/`Sheet`/`Dialog` in the release
     // walker caused it to *drop* their children silently, diverging from
     // what the dev path showed.
+    //
+    // FLUX-036 showcase fix: the wrapper primitives `Gesture` (FLUX-041 —
+    // "A wrapper that attaches one gesture recognizer to its child subtree")
+    // and `Animate` (FLUX-042 — "Motion wrapper — `content` children supplied
+    // by callers") are registered as `PrimitiveKind::Container` and their
+    // backends emit the child subtree inside the wrapper call, but they were
+    // missing here — so the dev reducer and both recognizers dropped the
+    // wrapped subtree while the release walker kept it. The gallery showcase
+    // exposed the drop on the dev path (a Gesture/Animate child vanished from
+    // the headless shadow tree).
     matches!(
         name,
         "Column"
@@ -138,5 +148,7 @@ pub fn is_container(name: &str) -> bool {
             | "Sheet"
             | "Dialog"
             | "ScrollView"
+            | "Gesture"
+            | "Animate"
     )
 }
