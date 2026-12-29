@@ -47,7 +47,8 @@
         "Modal",
         "Sheet",
         "Dialog",
-        "Image"
+        "Image",
+        "Icon"
       ],
       "count": {
         "Stack": 2,
