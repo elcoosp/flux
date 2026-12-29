@@ -17,16 +17,18 @@
 //! silently diverge.
 //!
 //! Submodules: [`tokens`] holds the design-token table (FLUX-043),
-//! [`registry`] the primitive spec tables, and [`adapters`] the dev-host
-//! adapter wiring (FLUX-078).
+//! [`icons`] the icon-glyph table (FLUX-093), [`registry`] the primitive spec
+//! tables, and [`adapters`] the dev-host adapter wiring (FLUX-078).
 
 use flux_syntax::NodeKind;
 
 mod adapters;
+mod icons;
 mod registry;
 mod tokens;
 
 pub use adapters::HostAdapterSpec;
+pub use icons::{IconGlyph, IconSource, default_glyph, icon_glyph, resolve_icon_glyph};
 pub use tokens::{DesignToken, TokenGroup, theme_tokens};
 
 /// The kind of a Flux primitive: how the structural emitter treats it.
