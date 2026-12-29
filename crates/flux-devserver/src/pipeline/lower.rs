@@ -211,30 +211,26 @@ impl Pipeline {
     }
 
     /// Builds a module loader that resolves `use theme` to a file under the
-    /// package root: `<root>/theme.flux`, then `<root>/theme/main.flux`.
+    /// package root: `<root>/theme.flux`, then `<root>/theme/main.flux`, then
+    /// the vendored-package copies `flux add` materializes under
+    /// `<root>/packages/` (roadmap §9: a root-level module always wins over a
+    /// vendored package of the same name).
     ///
     /// The loader is `Send + Sync` so it can be shared with the sub-checkers the
-    /// type checker spins up for transitive `use`s.
-    fn module_loader(&self) -> ModuleLoader {
+    /// type checker spins up for transitive `use`s. `pub(crate)` so the
+    /// pipeline's test modules can pin the resolution contract.
+    pub(crate) fn module_loader(&self) -> ModuleLoader {
         let root = self.root.clone();
         Arc::new(move |name: &str| {
             // Audit fix: `Path::join` replaces the base path when its argument
             // is absolute, so a malicious `use /etc/passwd` could read outside
             // the project root. Reject any module name that is not a plain
-            // dotted-identifier path segment chain: each segment must be a
-            // non-empty ASCII identifier fragment. This preserves the
-            // documented shape (`use theme`, `use foo.bar`) while forbidding
-            // `..`, `/`, absolute paths, Windows drive prefixes and every
-            // other escape hatchet.
-            fn is_safe_segment(seg: &str) -> bool {
-                !seg.is_empty() && seg.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
-            }
-            let safe = name.split('/').all(is_safe_segment)
-                && name.split('.').all(|seg| {
-                    !seg.is_empty() && seg.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
-                })
-                && !name.contains("..");
-            if !safe {
+            // ASCII identifier — the single source of truth is
+            // `flux_types::is_safe_module_name`, the same predicate `flux add`
+            // applies to package names, so `..`, `/`, absolute paths, Windows
+            // drive prefixes and every other escape hatchet are forbidden here
+            // exactly as they are at the vendoring seam.
+            if !flux_types::is_safe_module_name(name) {
                 tracing::warn!(name, "rejecting module use with unsafe path segment");
                 return None;
             }
@@ -245,6 +241,17 @@ impl Pipeline {
             let nested = root.join(name).join("main.flux");
             if nested.is_file() {
                 return std::fs::read_to_string(&nested).ok();
+            }
+            // Vendored package (roadmap §9 Phase 7): `flux add` copies the
+            // registry checkout under `<root>/packages/<name>/`, so the
+            // package's entry module resolves from there.
+            let vendored_nested = root.join("packages").join(name).join("main.flux");
+            if vendored_nested.is_file() {
+                return std::fs::read_to_string(&vendored_nested).ok();
+            }
+            let vendored_direct = root.join("packages").join(format!("{name}.flux"));
+            if vendored_direct.is_file() {
+                return std::fs::read_to_string(&vendored_direct).ok();
             }
             None
         })
