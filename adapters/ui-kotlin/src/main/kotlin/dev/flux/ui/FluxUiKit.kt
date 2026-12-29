@@ -29,6 +29,8 @@ public object FluxUiKit {
             ScreenAdapter.KIND to FluxAdapterFactory(ScreenAdapter::create),
             RouterAdapter.KIND to FluxAdapterFactory(RouterAdapter::create),
             ImageAdapter.KIND to FluxAdapterFactory(ImageAdapter::create),
+            // FLUX-093 vector icon primitive (roadmap §4 media & input).
+            IconAdapter.KIND to FluxAdapterFactory(IconAdapter::create),
             ContainerAdapter.KIND to FluxAdapterFactory(ContainerAdapter::create),
             // FLUX-037 layout primitives.
             StackAdapter.KIND to FluxAdapterFactory(StackAdapter::create),
