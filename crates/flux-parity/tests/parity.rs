@@ -466,3 +466,38 @@ fn flux_056_scrollview_pins_dev_release_mapping() {
     );
     insta::assert_snapshot!("parity_flux_056_scrollview", serialized);
 }
+
+/// FLUX-093 (roadmap §4 Phase 2, "Media & input — `Icon` (vector, themed)"):
+/// the `Icon` primitive must lower and codegen to structurally identical view
+/// trees across the dev (reduced AST) path and both release backends — SwiftUI
+/// `Image(systemName:)` (the platform's vector-symbol spelling) and Compose
+/// `Icon(imageVector:)` (material-icons-core). The glyph name resolves through
+/// the shared icon-glyph table at codegen time; unknown names degrade to the
+/// table default (Appendix F degrade-to-default, never a crash). Only `name`
+/// is passed here because the parity harness's recognised-prop subset
+/// (`label`/`color`/`alignment`) would compare dev props against release args
+/// that intentionally spell them platform-natively (`contentDescription`).
+#[test]
+fn flux_093_icon_pins_dev_release_mapping() {
+    let source = r#"compo IconShowcase
+  Column(gap: 16) {
+    Icon(name: "star")
+    Icon(name: "settings")
+    Icon(name: "magnifier")
+  }
+"#;
+    let report =
+        check_parity(source, 4200).expect("FLUX-093 example parses, type-checks and lowers");
+    assert!(
+        report.is_equivalent(),
+        "parity divergence for FLUX-093 Icon: dev vs swift vs kotlin trees differ"
+    );
+    let serialized = format!(
+        "verdict: {}\n\n dev    == {:#?}\nswift  == {:#?}\nkotlin == {:#?}\n",
+        report.verdict(),
+        report.dev,
+        report.swift,
+        report.kotlin
+    );
+    insta::assert_snapshot!("parity_flux_093_icon", serialized);
+}
