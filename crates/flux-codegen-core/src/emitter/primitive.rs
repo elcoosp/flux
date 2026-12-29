@@ -12,7 +12,7 @@ use super::Emitter;
 use super::props::render_inline;
 use crate::backend::Backend;
 use crate::expressions::{render_expr, render_handler_body};
-use crate::primitives::{PrimitiveKind, PrimitiveSpec};
+use crate::primitives::{IconSource, PrimitiveKind, PrimitiveSpec, resolve_icon_glyph};
 use flux_parser::{Arg, Block, ExprKind};
 use flux_syntax::NodeId;
 
@@ -157,10 +157,10 @@ impl<'a, B: Backend> Emitter<'a, B> {
         self.line(call.indent, "}");
     }
 
-    /// Emits a leaf view (`Text`, `Image`, `Spacer`, form leaves). Image and
-    /// Spacer have dedicated shapes; form-family leaves (with a handler prop)
-    /// route through the backend's `form_control` hook; everything else emits
-    /// the bare `{native}({value})` call.
+    /// Emits a leaf view (`Text`, `Image`, `Icon`, `Spacer`, form leaves).
+    /// Image, Icon and Spacer have dedicated shapes; form-family leaves (with a
+    /// handler prop) route through the backend's `form_control` hook;
+    /// everything else emits the bare `{native}({value})` call.
     fn emit_leaf_primitive(&mut self, call: &PrimitiveCall<'_>) {
         let primary = primary_value::<B>(call.spec, call.props, call.args);
         if call.spec.flux_name == "Image" {
@@ -168,6 +168,20 @@ impl<'a, B: Backend> Emitter<'a, B> {
                 .map(render_inline)
                 .unwrap_or_else(|| "\"\"".to_owned());
             self.line(call.indent, &B::image_expr(&value));
+        } else if call.spec.flux_name == "Icon" {
+            // FLUX-093: resolve the glyph through the shared table so both
+            // backends see one mapping; the platform-specific spelling is the
+            // backend hook's job. `primary` is already the backend-rendered
+            // expression of the `name` prop (collect_props renders it).
+            let raw_name = primary.unwrap_or_else(|| "\"\"".to_owned());
+            let label = call.props.get("label").map(String::as_str);
+            let source = match resolve_icon_glyph(&raw_name) {
+                (Some(glyph), true) => IconSource::Literal(glyph),
+                // Dynamic name expression: hand the backend the rendered
+                // expression for its runtime-resolution path.
+                _ => IconSource::Dynamic(&raw_name),
+            };
+            self.line(call.indent, &B::icon_expr(source, label));
         } else if call.spec.flux_name == "Spacer" {
             // Note: `Toggle` used to have its own dedicated branch
             // here that emitted `B::toggle_open(value)` + children +
