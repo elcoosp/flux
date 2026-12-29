@@ -63,3 +63,44 @@ fn assert_no_bare_quote(body: &str) {
         i += 1;
     }
 }
+
+#[test]
+fn icon_literal_resolves_to_the_sf_symbol_spelling() {
+    // FLUX-093: the shared glyph table resolves `settings` → SF Symbol
+    // `gearshape`; the emitted call is SwiftUI's vector-symbol spelling so the
+    // parity recognizer folds it back to the `Icon` surface.
+    let out = <Swift as Backend>::icon_expr(
+        flux_codegen_core::primitives::IconSource::Literal(
+            flux_codegen_core::primitives::icon_glyph("settings")
+                .expect("settings is in the shared glyph table"),
+        ),
+        None,
+    );
+    assert_eq!(out, "Image(systemName: \"gearshape\")");
+}
+
+#[test]
+fn icon_dynamic_name_keeps_the_runtime_expression() {
+    // SF Symbols resolve at runtime, so a signal-driven name re-emits the
+    // expression instead of degrading to a static glyph.
+    let out = <Swift as Backend>::icon_expr(
+        flux_codegen_core::primitives::IconSource::Dynamic("selectedIcon"),
+        None,
+    );
+    assert_eq!(out, "Image(systemName: selectedIcon)");
+}
+
+#[test]
+fn icon_label_emits_the_accessibility_modifier() {
+    let out = <Swift as Backend>::icon_expr(
+        flux_codegen_core::primitives::IconSource::Literal(
+            flux_codegen_core::primitives::icon_glyph("play")
+                .expect("play is in the shared glyph table"),
+        ),
+        Some("\"Play\""),
+    );
+    assert_eq!(
+        out,
+        "Image(systemName: \"play.fill\").accessibilityLabel(\"Play\")"
+    );
+}
