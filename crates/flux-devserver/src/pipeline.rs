@@ -44,6 +44,9 @@ struct TreeCompilation {
     closures: Vec<flux_ir::ClosureIR>,
     /// Initial state-signal values, gathered from every source's lowered IR.
     state_seed: Vec<(flux_syntax::SignalId, flux_syntax::Value)>,
+    /// Named state/derived declarations, gathered from every source's lowered
+    /// IR (FLUX-034 signal-name resolution).
+    signal_decls: Vec<(String, flux_syntax::SignalId)>,
     /// Per-source lowered programs for the codegen path.
     sources: Vec<(PathBuf, LoweredIr, Ast)>,
     /// Per-node prop thunks, merged across files, retained so the last-good
