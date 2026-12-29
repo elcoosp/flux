@@ -26,6 +26,11 @@ flux-codegen-core.workspace = true
 flux-ir.workspace = true
 flux-parser.workspace = true
 flux-types.workspace = true
+# `flux test` (FLUX-034) runs headless component tests through the
+# flux-parity harness — the plan assigns the test API to that crate
+# ("Expose a user-facing test API on top of flux-parity"), and the CLI
+# subcommand is the user-facing shell over it.
+flux-parity.workspace = true
 # Used by `flux fmt` for stable, reproducible file ids (fnv1a32) — see
 # `file_id_for` in src/fmt.rs. `flux-parser` does not re-export fnv1a32, so
 # the CLI pulls in the syntax crate directly.
