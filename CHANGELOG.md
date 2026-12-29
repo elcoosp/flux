@@ -8,6 +8,48 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Package manager — minimal registry + `flux add <pkg>` (roadmap §9 Phase 7) — `[verified]`
+- **The one roadmap-§9 bullet the issue ledger never covered** (FLUX-034's
+  "package registry (already shipped in PRD-R)" was false — PRD-R shipped
+  docs/guides only; proven-undone: no registry code, no `flux add` command).
+  - `flux add <pkg> [--registry <url>] [--ref <name>] [--root]`
+    (`crates/flux-cli/src/add.rs` + `add/{registry,vendor,manifest}.rs`):
+    clones the registry with a **real `git` subprocess** (`--depth 1
+    --single-branch`; `--branch` for `--ref`), vendors the package's `.flux`
+    sources under `packages/<pkg>/` (relative structure kept, symlinks and
+    non-`.flux` files skipped), and records the dependency pinned to the
+    cloned commit SHA under `[dependencies]` in `flux.toml` (surgical
+    line-oriented edit — comments elsewhere preserved byte-for-byte).
+  - Registry contract (ADR-0061): a git repository with one directory per
+    package at the top level, `<pkg>/main.flux` the entry module. No default
+    URL — registry discovery is explicit (flag > `[registry] url` in
+    `flux.toml`); a fabricated default would fail every invocation at a
+    nonexistent host.
+  - Consumption is end-to-end through the existing real seams: the dev server
+    and `flux build` compile vendored sources (both walks already compile
+    every `.flux` under the root), and the pipeline's module loader resolves
+    `use <pkg>` from `<root>/packages/<pkg>/main.flux`
+    (`crates/flux-devserver/src/pipeline/lower.rs`; root-level modules keep
+    precedence). Package components ship in the `Init` wire frame and are
+    codegen'd like app components.
+  - Safety: `flux_types::is_safe_module_name` (new) is the single
+    path-traversal predicate applied at BOTH seams — package names at
+    `flux add` and `use` names in the module loader (the loader previously
+    carried a private inline copy of the same rule).
+  - Example: `examples/packages/` (app + checked-in vendored package,
+    runs offline). `cargo run -p flux-cli -- dev --root examples/packages`.
+  - Verification: `cargo nextest run -p flux-cli` 52/52 green — 7 integration
+    tests in `crates/flux-cli/tests/{add_package,add_package_guards}.rs` drive a
+    real `git` binary
+    against a real local registry fixture, including the acceptance test
+    (clone → vendor → pin → real `Pipeline` compile → `Deck`/`Card` in the
+    decoded `Init` frame) plus failure paths (unknown package, duplicate,
+    traversal names rejected pre-spawn, missing registry, `--ref` pinning);
+    8 unit tests for the manifest subset + vendoring; 4 loader tests in
+    `crates/flux-devserver/src/pipeline/lower_tests.rs`. `flux build
+    ios|android --root examples/packages` generates package-inclusive
+    sources on both platforms (native toolchain gates not run — no
+    Xcode/Gradle in this environment; covered by `codegen-compile.yml`).
 ### Codegen + dev-host parity (flux-codegen-core, flux-parity, flux-syntax, flux-types, runtimes/ios) — `[verified]`
 - **FLUX-078 — codegen-driven native glue + parity guards.** The dev-host adapter
   registries (`FluxUiKit.adapters`, `AdapterKit.AdapterRegistry`), host VM opcode
