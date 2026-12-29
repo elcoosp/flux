@@ -92,6 +92,8 @@ fn gallery_shadow_tree_carries_every_phase2_primitive_family() {
         "Dialog",
         // FLUX-039 media.
         "Image",
+        // FLUX-093 media & input: the vector icon primitive.
+        "Icon",
     ] {
         assert!(
             comp.count(family) > 0,
