@@ -418,8 +418,14 @@ OTA/production path this fallback is forbidden — canonicality is absolute.
 (defaults 7331/7332; `--ws-host 0.0.0.0` exposes the server to physical devices
 on the LAN) · `flux build --platform ios|android [--root]` (emits
 `platforms/<platform>/Generated/`; native toolchains invoked when present (FLUX-068), emit-only fallback when absent)
-· `flux doc` (stdlib JSON schema from `stdlib/`). Project config:
-`flux.toml` (`[project] name/entry`, `[dev] ws_port/http_port`); ignore file:
+· `flux doc` (stdlib JSON schema from `stdlib/`) · `flux add <pkg>
+[--registry <url>] [--ref <name>] [--root]` (git-registry package checkout
+vendored under `packages/<pkg>/`, pinned in `flux.toml` `[dependencies]`;
+roadmap §9 Phase 7 + ADR-0061 — vendored sources compile with the app, and
+the pipeline's module loader resolves `use <pkg>` from the vendored entry).
+Project config:
+`flux.toml` (`[project] name/entry`, `[dev] ws_port/http_port`,
+`[dependencies] pkg = "<commit-sha>"`, `[registry] url`); ignore file:
 `.fluxignore`.
 
 ### 3.10 Performance Budgets
