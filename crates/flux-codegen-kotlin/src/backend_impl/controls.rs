@@ -3,7 +3,7 @@
 use crate::backend_impl::Kotlin;
 use flux_codegen_core::backend::Backend;
 use flux_codegen_core::emitter::Emitter;
-use flux_codegen_core::primitives::PrimitiveSpec;
+use flux_codegen_core::primitives::{IconSource, PrimitiveSpec};
 use flux_parser::{Expr, ExprKind};
 
 pub(crate) fn container_spacing(gap: &str) -> String {
@@ -30,6 +30,27 @@ pub(crate) fn container_spacing_axis(gap: &str, axis: &str) -> String {
 
 pub(crate) fn image_expr(value: &str) -> String {
     format!("Image(painter = painterResource({value}), contentDescription = null)")
+}
+
+/// FLUX-093: Compose's own `Icon(imageVector:)` composable, driven by the
+/// material-icons-core vector the shared glyph table resolved. A dynamic name
+/// expression degrades to the static default vector (material icons are
+/// compile-time values — the comment documents the degrade for the reader, the
+/// way the unknown-animation-curve fallback does on the Swift side). The
+/// accessibility `label` rides along as `contentDescription`.
+pub(crate) fn icon_expr(source: IconSource<'_>, label: Option<&str>) -> String {
+    let vector = match source {
+        IconSource::Literal(glyph) => glyph.kotlin.to_owned(),
+        IconSource::Dynamic(_) => {
+            // Material icons are compile-time vectors; a runtime name cannot be
+            // mapped, so degrade to the table default (Appendix F).
+            flux_codegen_core::primitives::default_glyph()
+                .kotlin
+                .to_owned()
+        }
+    };
+    let description = label.unwrap_or("null");
+    format!("Icon(imageVector = {vector}, contentDescription = {description})")
 }
 
 pub(crate) fn button_open(name: &str, handler: &str) -> String {
