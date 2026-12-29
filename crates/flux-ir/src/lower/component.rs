@@ -121,6 +121,7 @@ impl Lowerer<'_> {
                     let mut init_handlers: Vec<flux_syntax::HandlerId> = Vec::new();
                     let init_value = self.lower_value(&decl.init, owner, &mut init_handlers)?;
                     self.state_seed.push((sig, init_value));
+                    self.signal_decls.push((decl.name.name.clone(), sig));
                     self.signal_scope.push((decl.name.name.clone(), sig));
                 }
                 flux_parser::BlockItem::Derived(decl) => {
@@ -133,6 +134,7 @@ impl Lowerer<'_> {
                     let mut init_handlers: Vec<flux_syntax::HandlerId> = Vec::new();
                     let init_value = self.lower_value(&decl.init, owner, &mut init_handlers)?;
                     self.state_seed.push((sig, init_value));
+                    self.signal_decls.push((decl.name.name.clone(), sig));
                     self.signal_scope.push((decl.name.name.clone(), sig));
                 }
                 flux_parser::BlockItem::Prop { .. } => {
