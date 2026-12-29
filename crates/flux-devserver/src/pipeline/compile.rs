@@ -128,6 +128,7 @@ impl Pipeline {
             arena,
             closures,
             state_seed,
+            signal_decls,
             sources,
             prop_thunks,
             component_names,
@@ -140,6 +141,7 @@ impl Pipeline {
             component_names: component_names.clone(),
             monomorphizations: monomorphizations.clone(),
             state_seed: state_seed.clone(),
+            signal_decls: signal_decls.clone(),
             instances: flux_ir::InstanceRegistry::new(),
         });
         self.last_sources = sources;
