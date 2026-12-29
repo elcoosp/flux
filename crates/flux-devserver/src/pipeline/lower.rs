@@ -48,6 +48,9 @@ struct TreeMerge {
     /// Generic instantiations merged across files (roadmap Phase 1), so the
     /// release backends emit one specialised native type per instantiation.
     monomorphizations: Vec<flux_ir::Monomorphization>,
+    /// Named state/derived declarations merged across files (FLUX-034), so the
+    /// merged tree resolves user-written signal names like the per-file trees.
+    signal_decls: Vec<(String, flux_syntax::SignalId)>,
     /// Running handler-id seed. Advances past every handler id a file
     /// produced so the next file's ids are globally unique within the
     /// merged closure stream (audit theme #2 — cross-file collisions used
@@ -91,6 +94,8 @@ impl TreeMerge {
             }
         }
         self.state_seed.extend(lowered.state_seed.iter().cloned());
+        self.signal_decls
+            .extend(lowered.signal_decls.iter().cloned());
         self.sources
             .push((path.to_path_buf(), lowered.clone(), ast));
         self.merged = Some(match self.merged.take() {
@@ -134,6 +139,7 @@ impl TreeMerge {
             arena,
             closures: self.closures,
             state_seed: self.state_seed,
+            signal_decls: self.signal_decls,
             sources: self.sources,
             prop_thunks,
             component_names: self.component_names,
