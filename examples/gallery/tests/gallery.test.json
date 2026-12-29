@@ -1,0 +1,59 @@
+{
+  "taps": [
+    {
+      "node": "Switch",
+      "verb": "onChange"
+    },
+    {
+      "node": "Checkbox",
+      "verb": "onChange"
+    },
+    {
+      "node": "Gesture",
+      "verb": "onGesture",
+      "times": 2
+    },
+    {
+      "node": "Button",
+      "verb": "onPress"
+    },
+    {
+      "node": "Modal",
+      "verb": "onDismiss"
+    }
+  ],
+  "expect": {
+    "signals": {
+      "dark": true,
+      "subscribed": true,
+      "pressCount": 2,
+      "modalOpen": false
+    },
+    "view": {
+      "contains": [
+        "SafeArea",
+        "ScrollView",
+        "Stack",
+        "Grid",
+        "Spacer",
+        "Toggle",
+        "Checkbox",
+        "Slider",
+        "Picker",
+        "DatePicker",
+        "TextArea",
+        "Gesture",
+        "Animate",
+        "Modal",
+        "Sheet",
+        "Dialog",
+        "Image"
+      ],
+      "count": {
+        "Stack": 2,
+        "Button": 5,
+        "Text": 15
+      }
+    }
+  }
+}
