@@ -282,6 +282,33 @@ mod instantiations {
         );
     }
 
+    /// The design-token value types (`stdlib/color.flux` / `stdlib/font.flux`)
+    /// are prelude bindings: `stdlib/prelude.flux` promises the stdlib's
+    /// auxiliary value types are in scope without an explicit import, so an app
+    /// module must be able to name `RGB(…)` / `Font(…, Bold, Normal)` without
+    /// declaring them (the checker prelude seeds the adapter components the
+    /// same way).
+    #[test]
+    fn design_token_types_are_prelude_bindings() {
+        check_ok(
+            "compo Swatch\n  Text(text: \"token\", color: RGB(0.0, 0.0, 1.0), font: Font(\"\", 28.0, Bold, Normal))\n\n",
+        );
+    }
+
+    /// The seeded token ADTs keep the stdlib's exact arity contracts — a
+    /// 4-channel `RGB` is not a `Color` (Appendix F decodes positionally, so a
+    /// drifted arity would decode garbage on device).
+    #[test]
+    fn design_token_arity_is_enforced() {
+        let err =
+            check_err("compo Swatch\n  Text(text: \"token\", color: RGB(0.0, 0.0, 1.0, 1.0))\n\n");
+        assert!(
+            err.message.contains("RGB"),
+            "expected an RGB arity error, got: {}",
+            err.message
+        );
+    }
+
     #[test]
     fn trait_bad_string_not_numeric() {
         // A `Show`-constrained generic used in arithmetic must be rejected:
