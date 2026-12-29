@@ -6,9 +6,11 @@
 // (List, Map, Option), the stdlib traits (Numeric, Eq, Show — see
 // traits.flux), the adapter components (Text, Button, Column, Row,
 // TextInput, Router, Screen, Switch, Checkbox, Slider, Picker, DatePicker,
-// TextArea, Gesture — see the corresponding files; Switch/Checkbox/Slider/
-// Picker/DatePicker/TextArea (FLUX-040) and Gesture (FLUX-041) gained their
-// iOS adapter parity in FLUX-076, clearing the both-kits advertising gate),
+// TextArea, Gesture, Icon — see the corresponding files; Switch/Checkbox/
+// Slider/Picker/DatePicker/TextArea (FLUX-040) and Gesture (FLUX-041) gained
+// their iOS adapter parity in FLUX-076, clearing the both-kits advertising
+// gate, and Icon (FLUX-093) lands with both kits plus the shared glyph table
+// from day one),
 // and the auxiliary value types declared in this file are all in scope without
 // an explicit import.
 //
