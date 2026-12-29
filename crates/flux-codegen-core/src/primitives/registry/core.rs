@@ -54,6 +54,21 @@ pub(crate) const CORE_PRIMITIVES: &[PrimitiveSpec] = &[
         label_prop: None,
         presentation: None,
     },
+    // FLUX-093 (roadmap §4 media & input): the vector icon primitive. Kotlin
+    // emits Compose's own `Icon(imageVector:)` composable; SwiftUI spells a
+    // vector icon `Image(systemName:)`, so the Swift recognizer folds that
+    // argument form back to the `Icon` surface (see `flux-parity`).
+    PrimitiveSpec {
+        flux_name: "Icon",
+        node_kind: NodeKind::Primitive,
+        kind: PrimitiveKind::Leaf,
+        kotlin_view: "Icon",
+        swift_view: "Image",
+        primary_prop: Some("name"),
+        handler_prop: None,
+        label_prop: None,
+        presentation: None,
+    },
     PrimitiveSpec {
         flux_name: "Button",
         node_kind: NodeKind::Primitive,
