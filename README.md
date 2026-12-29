@@ -235,6 +235,7 @@ Open `runtimes/ios` in Xcode or build the Android host with
 | `flux dev [--root] [--ws-host] [--ws-port] [--http-port] [--token]` | Start the hot-reload dev server (WS `:7331`, HTTP `:7332` by default). |
 | `flux build ios\|android [--root]` | Codegen the project to `platforms/<platform>/Generated/`, then invoke the native toolchain when present. |
 | `flux fmt [<files>...] [--check]` | Format `.flux` sources to canonical style; `--check` exits non-zero on drift (CI gating). |
+| `flux test [<files>...] [--root]` | Run headless `.flux` component tests (FLUX-034): a `<stem>.test.flux` component plus a `<stem>.test.json` spec; taps dispatch the real lowered handler bytecode on the reference VM and expectations read the real signal cells and shadow tree. Exits non-zero on failure. |
 | `flux lsp <file> [--types]` | Emit parse + type-check diagnostics as JSON. |
 | `flux doc` | Emit a JSON schema of the stdlib API to stdout. |
 | `flux doctor [--strict]` | Environment health check: toolchain, stdlib parse, wire protocol version, dependency drift; `--strict` exits non-zero on findings. |
