@@ -1,0 +1,90 @@
+---
+source: crates/flux-parity/tests/parity.rs
+expression: serialized
+---
+verdict: equivalent
+
+ dev    == [
+    Component {
+        name: "IconShowcase",
+        children: [
+            Primitive {
+                name: "Column",
+                props: [],
+                children: [
+                    Primitive {
+                        name: "Icon",
+                        props: [],
+                        children: [],
+                    },
+                    Primitive {
+                        name: "Icon",
+                        props: [],
+                        children: [],
+                    },
+                    Primitive {
+                        name: "Icon",
+                        props: [],
+                        children: [],
+                    },
+                ],
+            },
+        ],
+    },
+]
+swift  == [
+    Component {
+        name: "IconShowcase",
+        children: [
+            Primitive {
+                name: "Column",
+                props: [],
+                children: [
+                    Primitive {
+                        name: "Icon",
+                        props: [],
+                        children: [],
+                    },
+                    Primitive {
+                        name: "Icon",
+                        props: [],
+                        children: [],
+                    },
+                    Primitive {
+                        name: "Icon",
+                        props: [],
+                        children: [],
+                    },
+                ],
+            },
+        ],
+    },
+]
+kotlin == [
+    Component {
+        name: "IconShowcase",
+        children: [
+            Primitive {
+                name: "Column",
+                props: [],
+                children: [
+                    Primitive {
+                        name: "Icon",
+                        props: [],
+                        children: [],
+                    },
+                    Primitive {
+                        name: "Icon",
+                        props: [],
+                        children: [],
+                    },
+                    Primitive {
+                        name: "Icon",
+                        props: [],
+                        children: [],
+                    },
+                ],
+            },
+        ],
+    },
+]
