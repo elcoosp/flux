@@ -67,6 +67,41 @@ use std::sync::Arc;
 /// `use`s.
 pub type ModuleLoader = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
 
+/// Returns `true` when `name` is a safe module/package name.
+///
+/// A safe name is a single non-empty ASCII identifier (alphanumeric + `_`,
+/// no separators): the module name the loader resolves (`use deck` → `deck`)
+/// and the package name `flux add` vendors. Dotted (`foo.bar`) and nested
+/// (`pkg/sub`) surface forms are handled *before* this check — the `use`
+/// resolver splits them and checks only the first segment, so a separator can
+/// never reach the filesystem layer. This is the single source of truth for
+/// the path-traversal guard: the dev server's module loader rejects unsafe
+/// `use` names with it, and `flux add` validates package names with it, so a
+/// crafted name (`../evil`, `/etc/passwd`, a Windows drive prefix) can never
+/// escape the project root on both seams.
+///
+/// # Examples
+///
+/// ```
+/// use flux_types::is_safe_module_name;
+///
+/// assert!(is_safe_module_name("deck"));
+/// assert!(!is_safe_module_name("../evil"));
+/// assert!(!is_safe_module_name(""));
+/// ```
+#[must_use]
+pub fn is_safe_module_name(name: &str) -> bool {
+    fn is_safe_segment(segment: &str) -> bool {
+        !segment.is_empty()
+            && segment
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_')
+    }
+    name.split('/').all(is_safe_segment)
+        && name.split('.').all(is_safe_segment)
+        && !name.contains("..")
+}
+
 /// A type-checked syntax tree.
 ///
 /// It owns the original [`Ast`] alongside the inferred [`TypeKind`] for each
@@ -197,4 +232,34 @@ pub fn render_diagnostic(source: &str, err: &TypeError) -> String {
         col,
         err.hint.as_deref().unwrap_or("")
     )
+}
+
+#[cfg(test)]
+mod name_safety_tests {
+    use super::is_safe_module_name;
+
+    #[test]
+    fn accepts_plain_identifier_module_names() {
+        for name in ["deck", "theme", "foo_bar", "Deck2"] {
+            assert!(is_safe_module_name(name), "{name:?} is a safe module name");
+        }
+    }
+
+    #[test]
+    fn rejects_traversal_separators_and_empties() {
+        for name in [
+            "",
+            "../evil",
+            "..",
+            "/etc/passwd",
+            "a/b",
+            "a.b",
+            "a/b/../c",
+            "C:\\tmp",
+            "a..b",
+            ".hidden",
+        ] {
+            assert!(!is_safe_module_name(name), "{name:?} must be rejected");
+        }
+    }
 }
