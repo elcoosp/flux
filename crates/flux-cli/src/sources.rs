@@ -62,6 +62,19 @@ fn collect_into(dir: &Path, out: &mut Vec<(PathBuf, String)>) -> std::io::Result
             }
             collect_into(&path, out)?;
         } else if path.extension().and_then(|e| e.to_str()) == Some("flux") {
+            // FLUX-034 component-test fixtures (`<stem>.test.flux`) are the
+            // `flux test` surface, not app sources. If one leaked into the app
+            // build's gather, a fixture sharing the root component name would
+            // resolve both entry-file writes to the same name and its codegen
+            // would silently overwrite the app's (Audit T-404's
+            // silent-overwrite class) — the shipped app would be the fixture.
+            let is_test_fixture = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.ends_with(".test.flux"));
+            if is_test_fixture {
+                continue;
+            }
             match fs::read_to_string(&path) {
                 Ok(source) => out.push((path, source)),
                 Err(error) => {
