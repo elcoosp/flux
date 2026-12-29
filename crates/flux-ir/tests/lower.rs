@@ -276,3 +276,31 @@ fn public_api_stays_reachable() {
     let err = LoweringError::new("x", flux_syntax::Span::new(0, 0, 0));
     let _ = (registry, err);
 }
+
+// FLUX-034: the headless test runner resolves user-written signal names
+// (`$count` / `state count`) to the ids the handler bytecode writes. The
+// lowering is the single authority for that mapping, so it must ship the
+// named signal declarations alongside `state_seed`.
+#[test]
+fn signal_decls_pair_names_with_state_seed_ids() {
+    let src = "compo Counter\n    $count: Int = 0\n\n    Column gap: 8.0\n        Text text: \"tapped {count} times\"\n        Button text: \"Increment\", onPress: || { count = count + 1 }\n";
+    let (ast, typed) = typed(src);
+    let lowered = lower(&ast, &typed).expect("lowers");
+
+    assert_eq!(
+        lowered.signal_decls.len(),
+        lowered.state_seed.len(),
+        "every seeded state cell carries its declaration name"
+    );
+    let count = lowered
+        .signal_decls
+        .iter()
+        .find(|(name, _)| name == "count")
+        .expect("count is declared");
+    let seeded = lowered
+        .state_seed
+        .iter()
+        .find(|(sig, _)| *sig == count.1)
+        .expect("count is seeded");
+    assert_eq!(seeded.1, Value::Int(0), "count starts at 0");
+}
