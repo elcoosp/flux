@@ -8,6 +8,64 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Showcase apps — `examples/gallery`, the Phase-2 stdlib showcase (roadmap §10 Phase 8 / FLUX-036 slice 1) — `[verified]`
+- **FLUX-036's showcase-app deliverable, landed as code.** The issue's
+  state-management and app-i18n guides shipped in August 2026, but its third
+  noun — "2–3 real apps (beyond `counter`/`router`) exercising the Phase 2
+  stdlib (FLUX-037..044) end-to-end", each building (release codegen) and
+  running a smoke test in CI — had no example to show for it: `examples/`
+  still held only the pre-FLUX-036 `counter`/`router`/`todo`. Slice 1 of the
+  row's slice map closes that with **`examples/gallery`**, one real app that
+  renders every Phase-2 stdlib family: layout (`SafeArea`/`ScrollView`/
+  `Stack`/`Grid`/`Spacer`, FLUX-037), overlays (`Modal`/`Sheet`/`Dialog`,
+  FLUX-038), media (`Image`, FLUX-039), form primitives (`Switch`/`Checkbox`/
+  `Slider`/`Picker`/`DatePicker`/`TextArea`, FLUX-040), gestures
+  (`Gesture` long-press, FLUX-041), motion (`Animate`, FLUX-042), design
+  tokens (`RGB(...)` colors + `Font(...)` presets, FLUX-043) and a11y props
+  (`label`/`role`/`focusOrder`, FLUX-044).
+  - The app doubles as a living integration test (the row's own Testing
+    Decision): `examples/gallery/tests/` carries a `flux test` fixture whose
+    spec taps the Switch / Checkbox / Gesture / Button / Modal handlers —
+    dispatching the REAL lowered handler bytecode on the reference VM — and
+    asserts the resulting signal cells plus the full Phase-2 shadow tree
+    (`cargo run -p flux-cli -- test --root examples/gallery` → `PASS`).
+  - Real seams pinned by `crates/flux-cli/tests/gallery_showcase.rs` (4
+    tests): the suite green end-to-end through the real CLI runner; every
+    Phase-2 family present in the real dev shadow tree; the a11y prop indices
+    present in the real lowered arena; and real `flux build` emitting
+    non-empty SwiftUI + Compose sources.
+  - CI: `codegen-compile.yml` compiles the gallery's generated Swift/Kotlin
+    alongside `counter todo router` (the row's "smoke test in CI").
+- **Three pipeline gaps the showcase exposed, fixed at the source:**
+  - `flux-codegen-core/src/view_tree/node.rs`: the shared
+    `is_container` table dropped the trailing-block children of `Gesture`
+    (FLUX-041) and `Animate` (FLUX-042) on the dev reducer + both release
+    recognizers, even though both primitives are registered
+    `PrimitiveKind::Container` and their backends emit the child inside the
+    wrapper call — a Gesture/Animate-wrapped subtree vanished from the
+    headless shadow tree. Both names are containers now; the
+    `parity_flux_042_animate` snapshot gained the recovered child on all
+    three trees (still `equivalent`).
+  - `flux-types/src/prelude.rs`: the stdlib design-token value types
+    (`Color`/`RGB`, `Font`, `Weight`, `Style`) were unseeded, so no app could
+    name them — while `stdlib/prelude.flux` promises the stdlib's auxiliary
+    value types are "in scope without an explicit import". The checker
+    prelude (the same authority that seeds the adapter components) now
+    registers the four ADTs with the stdlib's exact variant arities; pinned
+    by `design_token_types_are_prelude_bindings` +
+    `design_token_arity_is_enforced` in `flux-types/tests/typecheck.rs`.
+  - `crates/flux-cli/src/sources.rs`: `flux build`'s source gather treated a
+    FLUX-034 `.test.flux` fixture as an app source. The gallery ships an app
+    and a fixture sharing the root component name, so both writes resolved to
+    the entry file name and the fixture's codegen silently overwrote the
+    app's (Audit T-404's silent-overwrite class) — the shipped app would have
+    been the test fixture. `gather` now skips `.test.flux` files; pinned
+    end-to-end by the gallery build test (a temp project with both files
+    emits exactly one entry source, and it is the app's).
+  - Docs drift: `guides/showcase-apps.md` still described the pre-FLUX-072
+    fixed-slot todo ("a dynamically-sized list is not expressible"); it now
+    documents the real list-mutation todo and the gallery.
+
 ### Package manager — minimal registry + `flux add <pkg>` (roadmap §9 Phase 7) — `[verified]`
 - **The one roadmap-§9 bullet the issue ledger never covered** (FLUX-034's
   "package registry (already shipped in PRD-R)" was false — PRD-R shipped
