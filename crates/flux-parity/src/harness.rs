@@ -13,14 +13,16 @@
 //! - interaction effects are asserted by running an Appendix-E ISA program
 //!   through [`flux_vm_ref::run`] and inspecting the resulting signal cells.
 //!
-//! The section marked `SignalAssertion` is the "assert on emitted signals" half
-//! of the roadmap §9 ask. It consumes a *caller-supplied* ISA program because
-//! this tree has no `.flux → ISA` lowering pass yet (codegen targets Swift/Kotlin
-//! source, not bytecode). When that compiler lands, `ComponentUnderTest` can gain
-//! a `tap(signal)` helper that lowers a `Tap` handler to bytes; until then the
-//! caller provides the bytes, which keeps the assertion path honest and tested.
+//! The interaction half of the roadmap §9 ask is [`ComponentUnderTest::tap`]:
+//! the harness keeps the lowered IR (`flux-ir` compiles every handler body to
+//! Appendix-E bytecode — the same `ClosureIR` bytes the dev server ships on the
+//! wire), so a tap resolves the tapped node's handler through the REAL
+//! canonical verb→prop-index mapping and dispatches those bytes on the
+//! reference VM. The low-level [`run_tap`] escape hatch stays for callers that
+//! already hold an ISA program.
 
 use flux_codegen_core::ViewNode;
+use flux_ir::LoweredIr;
 use flux_parser::Ast;
 use flux_syntax::{SignalId, StringTable, Value};
 use flux_types::TypedAST;
@@ -29,14 +31,22 @@ use flux_vm_ref::{InMemorySignals, VmOutcome, run};
 use crate::relation::{ParityPipelineError, compile};
 
 /// A component loaded headlessly, ready for structural and signal assertions.
+///
+/// The component's state cells are seeded from the real `state_seed` the
+/// lowering produced, so [`ComponentUnderTest::tap`] dispatches run against the
+/// same initial cell values a host would restore.
 #[derive(Clone, Debug)]
 pub struct ComponentUnderTest {
     /// The parsed surface AST (authoritative "what the user wrote").
     pub ast: Ast,
     /// The type-checked AST.
     pub typed: TypedAST,
+    /// The lowered IR (handler closures, state seed, signal declarations).
+    pub lowered: LoweredIr,
     /// The dev-path structural shadow tree.
     view_tree: Vec<ViewNode>,
+    /// Live signal cells (seeded from `lowered.state_seed`, mutated by taps).
+    signals: InMemorySignals,
 }
 
 impl ComponentUnderTest {
@@ -127,12 +137,15 @@ impl From<ParityPipelineError> for RenderError {
 /// Surfaces any parse, type-check, or lowering failure (e.g. a missing lowering
 /// pass for a new primitive) as [`RenderError`].
 pub fn render_component(source: &str, file_id: u32) -> Result<ComponentUnderTest, RenderError> {
-    let (ast, typed, _lowered) = compile(source, file_id)?;
+    let (ast, typed, lowered) = compile(source, file_id)?;
     let view_tree = crate::from_ast(&ast);
+    let signals = InMemorySignals::from_signals(lowered.state_seed.iter().cloned());
     Ok(ComponentUnderTest {
         ast,
         typed,
+        lowered,
         view_tree,
+        signals,
     })
 }
 
@@ -149,9 +162,10 @@ pub struct InteractionOutcome {
 /// signal state.
 ///
 /// `program` is the bytecode for the handler under test (e.g. the compiled body
-/// of a `Tap` handler). `entry` is the payload delivered to register `r0`. This
-/// is the honest, tested path for "assert a signal updates after a synthetic tap"
-/// until a `.flux → ISA` lowering pass exists (see module docs).
+/// of a `Tap` handler). `entry` is the payload delivered to register `r0`.
+/// Prefer [`ComponentUnderTest::tap`], which dispatches the REAL handler bytes
+/// the lowering compiled; this low-level escape hatch stays for callers that
+/// already hold an ISA program.
 ///
 /// # Errors
 ///
@@ -184,3 +198,5 @@ pub fn signal_after_tap(
         .find(|(id, _)| *id == signal)
         .map(|(_, v)| v))
 }
+
+pub(crate) mod tap;
