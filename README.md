@@ -238,6 +238,7 @@ Open `runtimes/ios` in Xcode or build the Android host with
 | `flux lsp <file> [--types]` | Emit parse + type-check diagnostics as JSON. |
 | `flux doc` | Emit a JSON schema of the stdlib API to stdout. |
 | `flux doctor [--strict]` | Environment health check: toolchain, stdlib parse, wire protocol version, dependency drift; `--strict` exits non-zero on findings. |
+| `flux add <pkg> [--registry <url>] [--ref <name>] [--root]` | Vendor a package from a git registry under `packages/<pkg>/` and pin it in `flux.toml` (ADR-0061). |
 
 ### Dev server flags
 
@@ -259,7 +260,14 @@ entry = "main.flux"
 [dev]
 ws_port = 7331
 http_port = 7332
+
+[dependencies]
+deck = "0123456789abcdef0123456789abcdef01234567"
 ```
+
+Dependencies are added with `flux add <pkg>` (a git-registry checkout
+vendored under `packages/<pkg>/`, pinned to the cloned commit — ADR-0061);
+vendored sources compile together with the app in dev and release.
 
 ---
 
