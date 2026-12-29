@@ -47,6 +47,7 @@ fn required_capabilities_extracts_call_cap_pairs() {
             ),
         )]),
         state_seed: Vec::new(),
+        signal_decls: Vec::new(),
         component_names: Vec::new(),
         monomorphizations: Vec::new(),
         instances: InstanceRegistry::new(),
