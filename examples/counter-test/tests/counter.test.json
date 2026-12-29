@@ -1,0 +1,12 @@
+{
+  "taps": [
+    { "node": "Button", "verb": "onPress", "times": 1 }
+  ],
+  "expect": {
+    "signals": { "count": 1 },
+    "view": {
+      "contains": ["Column", "Text", "Button"],
+      "count": { "Text": 1, "Button": 1 }
+    }
+  }
+}
