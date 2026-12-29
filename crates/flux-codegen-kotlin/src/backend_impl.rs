@@ -18,11 +18,9 @@
 
 use std::collections::HashMap;
 
-use flux_codegen_core::backend::{
-    Backend, BackendControlFlow, BackendNavigation, BackendText, BackendTypes,
-};
+use flux_codegen_core::backend::{Backend, BackendControlFlow, BackendText, BackendTypes};
 use flux_codegen_core::emitter::Emitter;
-use flux_codegen_core::primitives::PrimitiveSpec;
+use flux_codegen_core::primitives::{IconSource, PrimitiveSpec};
 
 /// The Kotlin/Compose backend.
 #[derive(Debug)]
@@ -75,40 +73,6 @@ impl BackendTypes for Kotlin {
 
     fn list_type(element: &str) -> String {
         syntax::list_type(element)
-    }
-}
-
-/// Navigation syntax (NavHost destinations, route push).
-impl BackendNavigation for Kotlin {
-    /// Kotlin nests a `Screen` body one level inside its `composable(...) {`.
-    const SCREEN_BODY_STEP: usize = 1;
-
-    /// Kotlin's NavHost destinations are embedded as children inside the
-    /// NavHost brace, not after a separate destination modifier.
-    const ROUTER_CHILDREN_AFTER_CLOSE: bool = false;
-
-    fn router_close() -> String {
-        "}".to_owned()
-    }
-
-    fn screen_close() -> String {
-        "}".to_owned()
-    }
-
-    fn router_open(start_destination: &str) -> String {
-        navigation::router_open(start_destination)
-    }
-
-    fn router_destination_close() -> String {
-        navigation::router_destination_close()
-    }
-
-    fn router_navigate_expr(target: &str) -> String {
-        navigation::router_navigate_expr(target)
-    }
-
-    fn screen_open(route: &str) -> String {
-        navigation::screen_open(route)
     }
 }
 
@@ -223,6 +187,10 @@ impl Backend for Kotlin {
 
     fn image_expr(value: &str) -> String {
         controls::image_expr(value)
+    }
+
+    fn icon_expr(source: IconSource<'_>, label: Option<&str>) -> String {
+        controls::icon_expr(source, label)
     }
 
     fn button_open(name: &str, handler: &str) -> String {
