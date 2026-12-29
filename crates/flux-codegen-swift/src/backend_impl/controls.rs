@@ -2,7 +2,7 @@
 
 use crate::backend_impl::Swift;
 use flux_codegen_core::backend::Backend;
-use flux_codegen_core::primitives::PrimitiveSpec;
+use flux_codegen_core::primitives::{IconSource, PrimitiveSpec};
 use flux_parser::{Expr, ExprKind};
 
 pub(crate) fn container_spacing(gap: &str) -> String {
@@ -15,6 +15,24 @@ pub(crate) fn container_spacing_axis(gap: &str, _axis: &str) -> String {
 
 pub(crate) fn image_expr(value: &str) -> String {
     format!("Image(uiImage: UIImage(named: {value}) ?? UIImage())")
+}
+
+/// FLUX-093: SwiftUI's vector-symbol spelling. A resolved glyph emits the SF
+/// Symbol string from the shared glyph table; a dynamic name re-emits the
+/// expression (SF Symbols resolve at runtime and render blank rather than
+/// crash on an unknown name — the degrade-to-default contract). The
+/// accessibility `label` rides along as a modifier so the parity recognizer
+/// still sees one `Image(systemName:)` view call.
+pub(crate) fn icon_expr(source: IconSource<'_>, label: Option<&str>) -> String {
+    let symbol = match source {
+        IconSource::Literal(glyph) => format!("\"{}\"", glyph.swift),
+        IconSource::Dynamic(expr) => expr.to_owned(),
+    };
+    let base = format!("Image(systemName: {symbol})");
+    match label {
+        Some(desc) => format!("{base}.accessibilityLabel({desc})"),
+        None => base,
+    }
 }
 
 pub(crate) fn button_open(name: &str, handler: &str) -> String {
