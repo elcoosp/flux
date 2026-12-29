@@ -28,7 +28,7 @@ use flux_parser::{Block, RecordDecl, TypeDecl};
 
 use crate::emitter::Emitter;
 use crate::model::ComponentMeta;
-use crate::primitives::PrimitiveSpec;
+use crate::primitives::{IconSource, PrimitiveSpec};
 
 mod control_flow;
 mod navigation;
@@ -94,6 +94,18 @@ pub trait Backend: BackendTypes + BackendNavigation + BackendControlFlow + Backe
     /// emitted so the view still compiles.
     #[must_use]
     fn text_field(value: &str, on_change: &str, placeholder: &str) -> String;
+
+    /// Renders an `Icon` leaf (FLUX-093, roadmap §4 media & input) from the
+    /// codegen-resolved glyph and the rendered `label` (accessibility
+    /// description) prop, when present.
+    ///
+    /// `source` is [`IconSource::Literal`] when the shared glyph table resolved
+    /// the platform-agnostic name, [`IconSource::Dynamic`] when the name is a
+    /// runtime expression (a signal read): the Swift backend re-emits the
+    /// expression (SF Symbols resolve at runtime), the Kotlin backend degrades
+    /// to the static default vector (material icons are compile-time values).
+    #[must_use]
+    fn icon_expr(source: IconSource<'_>, label: Option<&str>) -> String;
 
     /// Renders a `Toggle` open line given the bound value (e.g. `Toggle(isOn: $v)`).
     #[must_use]
