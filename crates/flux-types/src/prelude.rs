@@ -230,6 +230,8 @@ pub(crate) fn prelude(supply: &mut Supply) -> Env {
         "TextArea",
         // FLUX-041 gestures (PRD-N family).
         "Gesture",
+        // Roadmap §4 media & input: the vector icon primitive (FLUX-093).
+        "Icon",
         // FLUX-038 overlay container primitives (PRD-N family). Host adapter
         // wiring is deferred (ADR-0048); the type-checker seeds them so source
         // can name them and codegen can emit their native surface.
