@@ -81,3 +81,74 @@ fn synthetic_tap_reports_vm_fault() {
     let err = signal_after_tap(&[0xFF], Value::Null, SignalId::from(1u32)).unwrap_err();
     assert!(err.to_string().contains("vm:"));
 }
+
+// ── FLUX-034: tap through the REAL lowering ─────────────────────────────────
+//
+// `run_tap` above needed caller-supplied ISA bytes because the harness did not
+// keep the lowered IR. The lowering exists (flux-ir compiles every handler body
+// to Appendix-E bytecode — the same bytes the dev server ships on the wire), so
+// the harness now compiles the component itself and `tap` dispatches the REAL
+// handler bytes on the reference VM.
+
+/// Tapping a node by name + canonical verb dispatches the REAL lowered handler
+/// bytecode and updates the real signal cells.
+#[test]
+fn tap_dispatches_the_real_lowered_handler() {
+    let mut comp = render_component(COUNTER, 1).expect("counter lowers headlessly");
+
+    // Before the tap the seeded cell reads 0.
+    assert_eq!(
+        comp.signal("count").expect("count resolves").expect("read"),
+        Value::Int(0),
+        "state seed initializes the cell"
+    );
+
+    let report = comp.tap("Button", "onPress").expect("tap dispatches");
+    assert_eq!(report.written.len(), 1, "exactly one cell was written");
+    assert_eq!(report.written[0].1, Value::Int(1));
+
+    // The cell now reads 1 through the real store.
+    assert_eq!(
+        comp.signal("count").expect("count resolves").expect("read"),
+        Value::Int(1)
+    );
+}
+
+/// Repeated taps thread cell state: each dispatch reads what the previous one
+/// wrote.
+#[test]
+fn repeated_taps_thread_signal_state() {
+    let mut comp = render_component(COUNTER, 1).expect("counter lowers headlessly");
+    for _ in 0..3 {
+        comp.tap("Button", "onPress").expect("tap dispatches");
+    }
+    assert_eq!(
+        comp.signal("count").expect("count resolves").expect("read"),
+        Value::Int(3)
+    );
+}
+
+/// Unknown node names and verbs without a bound handler fail with actionable
+/// errors instead of panicking.
+#[test]
+fn tap_rejects_unknown_node_and_missing_verb() {
+    let mut comp = render_component(COUNTER, 1).expect("counter lowers headlessly");
+
+    let no_node = comp.tap("Slider", "onPress").unwrap_err();
+    assert!(no_node.to_string().contains("Slider"), "{no_node}");
+
+    // The Text node exists but carries no onPress handler.
+    let no_verb = comp.tap("Text", "onPress").unwrap_err();
+    assert!(
+        no_verb.to_string().contains("onPress") && no_verb.to_string().contains("Text"),
+        "{no_verb}"
+    );
+}
+
+/// Unknown signal names fail with an error naming the signal.
+#[test]
+fn signal_resolves_only_declared_names() {
+    let comp = render_component(COUNTER, 1).expect("counter lowers headlessly");
+    let err = comp.signal("nope").unwrap_err();
+    assert!(err.to_string().contains("nope"), "{err}");
+}
