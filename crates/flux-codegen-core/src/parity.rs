@@ -47,6 +47,8 @@ fn registry_covers_every_prelude_primitive() {
         "TextArea",
         // FLUX-041 gestures (PRD-N family).
         "Gesture",
+        // Roadmap §4 media & input: the vector icon primitive (FLUX-093).
+        "Icon",
         // FLUX-038 overlay container primitives (PRD-N family).
         "Modal",
         "Sheet",
@@ -100,6 +102,8 @@ fn registry_has_no_unknown_entries() {
         "TextArea",
         // FLUX-041 gestures (PRD-N family).
         "Gesture",
+        // Roadmap §4 media & input: the vector icon primitive (FLUX-093).
+        "Icon",
         // FLUX-038 overlay container primitives (PRD-N family).
         "Modal",
         "Sheet",
