@@ -465,6 +465,51 @@ final class RenderMountTests: XCTestCase {
         }
     }
 
+    /// FLUX-093 (roadmap §4 media & input): the `Icon` primitive resolves
+    /// through `AdapterRegistry.byName` and creates a real `UIImageView`
+    /// rendering the SF Symbol of the platform-agnostic glyph name; an unknown
+    /// name degrades to the default symbol (Appendix F), never a crash or a
+    /// blank image view.
+    @MainActor
+    func testRegistryResolvesIconPrimitive() {
+        let table = MaterializationStringTable()
+        table.store(id: 0, value: "Icon")
+        let registry = AdapterRegistry(table: table)
+        guard let adapter = registry.make(named: "Icon", executor: nil) else {
+            XCTFail("registry must resolve the Icon primitive")
+            return
+        }
+        let view = adapter.create()
+        XCTAssertTrue(view is UIImageView, "Icon adapter must render a UIImageView")
+
+        // `update` must push the glyph onto the native image view. SF Symbols
+        // render synchronously, so the image is set by the time update returns.
+        let props = Props([
+            Props.propIndex(for: "name"): .str("star"),
+        ])
+        adapter.update(view, from: Props(), to: props)
+        let imageView = view as? UIImageView
+        XCTAssertNotNil(imageView?.image, "a known glyph must render a symbol image")
+
+        // An unknown glyph degrades to the default symbol instead of nil.
+        let unknown = Props([
+            Props.propIndex(for: "name"): .str("definitely-not-a-glyph"),
+        ])
+        adapter.update(view, from: props, to: unknown)
+        XCTAssertNotNil(imageView?.image, "unknown glyph must degrade to the default symbol")
+
+        // The a11y `label` prop lands on the native accessibility label
+        // (FLUX-044 from day one).
+        let labelled = Props([
+            Props.propIndex(for: "name"): .str("star"),
+            Props.propIndex(for: "label"): .str("Favorite"),
+        ])
+        adapter.update(view, from: unknown, to: labelled)
+        XCTAssertEqual(imageView?.accessibilityLabel, "Favorite", "label is the Icon a11y contract")
+
+        adapter.destroy(view)
+    }
+
     /// FLUX-072 / ADR-0050 regression: a `ForEach` must re-expand its rows when the
     /// backing list signal changes via a dispatch — not only at initial apply.
     ///
