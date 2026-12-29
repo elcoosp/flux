@@ -82,6 +82,8 @@ mod compile_tests;
 #[cfg(test)]
 mod frames_tests;
 #[cfg(test)]
+mod lower_tests;
+#[cfg(test)]
 mod queries_tests;
 #[cfg(test)]
 mod sources_tests;
