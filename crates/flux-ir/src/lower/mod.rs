@@ -102,6 +102,13 @@ pub struct LoweredIr {
     pub prop_thunks: std::collections::HashMap<flux_syntax::NodeId, ClosureIR>,
     /// Initial values for state signals, keyed by their allocated id.
     pub state_seed: Vec<(flux_syntax::SignalId, flux_syntax::Value)>,
+    /// Named signal declarations, paired with their allocated id — one entry
+    /// per `state`/`derived` declaration, in lowering order (FLUX-034). This
+    /// is the single authority for resolving a user-written signal name
+    /// (`$count`) to the [`flux_syntax::SignalId`] the handler bytecode
+    /// writes: headless tests, DevTools, and diagnostics all resolve names
+    /// through it instead of re-deriving allocation order.
+    pub signal_decls: Vec<(String, flux_syntax::SignalId)>,
     /// Component-name interning: `(ComponentId, name)` pairs so the dev server
     /// can ship them in the Init frame's string table (Appendix D §D.9), letting
     /// a host resolve each node's adapter from its `ComponentId`.
@@ -211,6 +218,9 @@ struct Lowerer<'a> {
     signal_scope: Vec<(String, flux_syntax::SignalId)>,
     /// Initial values for state signals, paired with their allocated id.
     state_seed: Vec<(flux_syntax::SignalId, flux_syntax::Value)>,
+    /// Named state/derived declarations, paired with their allocated id
+    /// (exposed on [`LoweredIr`] for signal-name resolution, FLUX-034).
+    signal_decls: Vec<(String, flux_syntax::SignalId)>,
     /// Per-component signal allocator (resets each component).
     signal_counter: flux_syntax::SignalId,
     /// Handler allocator (monotonic across the whole program).
