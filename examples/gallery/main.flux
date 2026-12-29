@@ -56,6 +56,10 @@ compo Gallery
                     Text text: "spring-driven card", color: RGB(1.0, 0.0, 0.0)
 
                 Image source: "https://example.com/hero.png", width: 240.0, height: 120.0, resizeMode: "fit"
+                // FLUX-093: the vector icon primitive — themed tint + a11y
+                // label, resolved through the shared glyph table at codegen
+                // time and rendered by both dev kits' `IconAdapter`.
+                Icon name: "star", size: 24.0, color: RGB(1.0, 0.8, 0.0), label: "featured"
 
                 Button text: "Open modal", onPress: fn() { modalOpen = true }
                 Button text: "Open sheet", onPress: fn() { sheetOpen = true }
