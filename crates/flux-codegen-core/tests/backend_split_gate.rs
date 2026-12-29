@@ -238,6 +238,14 @@ impl Backend for MockKotlin {
     fn button_style(_name: &str) -> &'static str {
         ""
     }
+
+    fn icon_expr(
+        _source: flux_codegen_core::primitives::IconSource<'_>,
+        _label: Option<&str>,
+    ) -> String {
+        String::new()
+    }
+
     fn text_field(_value: &str, _on_change: &str, _placeholder: &str) -> String {
         String::new()
     }
@@ -383,6 +391,14 @@ impl Backend for MockSwift {
     fn button_style(_name: &str) -> &'static str {
         ""
     }
+
+    fn icon_expr(
+        _source: flux_codegen_core::primitives::IconSource<'_>,
+        _label: Option<&str>,
+    ) -> String {
+        String::new()
+    }
+
     fn text_field(_value: &str, _on_change: &str, _placeholder: &str) -> String {
         String::new()
     }
