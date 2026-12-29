@@ -73,3 +73,7 @@ ship.toml
 .ship/
 ship.toml
 .github/pr-body.md
+
+# ship delivery metadata (never committed)
+/ship.toml
+.github/pr-body.md
