@@ -90,6 +90,14 @@ public object PropsIndex {
     public val IMAGE_HEIGHT: UShort = propIndexForName("height")
     public val IMAGE_RESIZE_MODE: UShort = propIndexForName("resizeMode")
 
+    // FLUX-093 `Icon` (roadmap §4 media & input). `name` is the
+    // platform-agnostic glyph name resolved through the shared codegen glyph
+    // table; `label` is the a11y description (icons carry no visible text).
+    public val ICON_NAME: UShort = propIndexForName("name")
+    public val ICON_SIZE: UShort = propIndexForName("size")
+    public val ICON_COLOR: UShort = propIndexForName("color")
+    public val ICON_LABEL: UShort = propIndexForName("label")
+
     // Accessibility (FLUX-044) — host-render-only, no wire field. Resolved by
     // name so they stay in lockstep with the dev server's FNV-1a prop indices.
     public val A11Y_LABEL: UShort = propIndexForName("label")
