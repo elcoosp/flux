@@ -31,6 +31,7 @@ mod fmt;
 mod init;
 mod lsp;
 mod sources;
+mod test;
 
 /// Re-exported for the integration tests, which validate the stdlib schema
 /// JSON directly without going through the `Command` dispatch.
@@ -39,6 +40,10 @@ pub use doc::build_schema;
 /// Re-exported so the integration tests exercise the `flux lsp` core directly
 /// (the subcommand prints what this returns).
 pub use lsp::collect_lsp;
+
+/// Re-exported so the integration tests drive the `flux test` runner core
+/// directly (the subcommand prints the summary this returns).
+pub use test::{TestOutcome, TestSummary, run_tests};
 
 use std::path::PathBuf;
 
@@ -133,6 +138,23 @@ pub enum Command {
         /// change (for CI gating).
         #[arg(long)]
         check: bool,
+    },
+
+    /// Run headless `.flux` component tests (FLUX-034, roadmap §9 Phase 7).
+    ///
+    /// Each test is a `<stem>.test.flux` file (the component under test, real
+    /// dream grammar) plus a `<stem>.test.json` companion spec declaring the
+    /// synthetic taps and the expectations. Taps dispatch the REAL handler
+    /// bytecode the lowering compiled on the reference VM; expectations read
+    /// the real signal cells and the dev shadow tree. Exits non-zero when any
+    /// test fails (for CI).
+    Test {
+        /// Test files to run. Defaults to every `<root>/tests/*.test.flux`.
+        paths: Vec<PathBuf>,
+
+        /// Project root whose `tests/` directory holds the component tests.
+        #[arg(long, default_value = ".")]
+        root: PathBuf,
     },
 
     /// Add a package from a Flux package registry (roadmap §9 Phase 7).
@@ -231,6 +253,7 @@ pub async fn run(command: Command) -> anyhow::Result<()> {
         Command::Build { platform, root } => build::run(platform, &root),
         Command::Lsp { file, no_types } => lsp::run(&file, !no_types),
         Command::Fmt { paths, check } => fmt::run(&paths, check),
+        Command::Test { paths, root } => test::run_command(&paths, &root),
         Command::Doc => doc::run(),
         Command::Doctor { strict } => doctor::run(strict),
     }
