@@ -112,6 +112,58 @@ pub(crate) fn prelude(supply: &mut Supply) -> Env {
         }),
     );
 
+    // --- Design-token value types (stdlib `color.flux` / `font.flux`) ---
+    // `stdlib/prelude.flux` promises the stdlib's auxiliary value types are in
+    // scope without an explicit import; these ADTs are the design-token half of
+    // that promise (Color/Font + their Weight/Style payload enums). Variant
+    // constructors register as callable ctors, so `RGB(…)` / `Font(…, Bold,
+    // Normal)` resolve in any app module the same way the adapter components
+    // above do. Arity mirrors the stdlib declarations exactly — these are the
+    // contracts the kits decode (Appendix F: Color/Font decode positionally).
+    {
+        use crate::env::{AdtDef, VariantDef};
+        env.register_adt(
+            "Color",
+            AdtDef {
+                params: Vec::new(),
+                variants: vec![VariantDef {
+                    name: "RGB".to_owned(),
+                    fields: vec![TcType::Float, TcType::Float, TcType::Float],
+                }],
+            },
+        );
+        let weight = |names: &[&str]| AdtDef {
+            params: Vec::new(),
+            variants: names
+                .iter()
+                .map(|n| VariantDef {
+                    name: (*n).to_owned(),
+                    fields: Vec::new(),
+                })
+                .collect(),
+        };
+        env.register_adt(
+            "Weight",
+            weight(&["Thin", "Light", "Regular", "Medium", "Bold", "Heavy"]),
+        );
+        env.register_adt("Style", weight(&["Normal", "Italic"]));
+        env.register_adt(
+            "Font",
+            AdtDef {
+                params: Vec::new(),
+                variants: vec![VariantDef {
+                    name: "Font".to_owned(),
+                    fields: vec![
+                        TcType::String,
+                        TcType::Float,
+                        TcType::Named("Weight".into(), Vec::new()),
+                        TcType::Named("Style".into(), Vec::new()),
+                    ],
+                }],
+            },
+        );
+    }
+
     // `WebSocket`, `TextInput`, `RouterContext` are adapter/platform types
     // whose internal shape is opaque to the checker; treat them as opaque
     // nominal types so `createRef[WebSocket]()` etc. resolve.
