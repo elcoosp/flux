@@ -14,7 +14,19 @@ pub(crate) fn parse_view(
     tokens: &[Token],
     start: usize,
 ) -> Result<(ViewNode, usize), SwiftRecognitionError> {
-    let name = tokens[start].text.clone();
+    let mut name = tokens[start].text.clone();
+    // FLUX-093: SwiftUI has no dedicated icon view — a vector icon IS
+    // `Image(systemName:)`. The file-image spelling is `Image(uiImage:)`, so
+    // the first argument label distinguishes the two: fold `systemName` back
+    // to the `Icon` flux surface so the dev tree (`Icon`) and the release tree
+    // compare equal. Anything else keeps the `Image` surface.
+    if name == "Image" {
+        let arg_label = tokens.get(start + 2).map(|t| t.text.as_str());
+        let arg_colon = tokens.get(start + 3).map(|t| t.text.as_str());
+        if arg_label == Some("systemName") && arg_colon == Some(":") {
+            name = "Icon".to_owned();
+        }
+    }
     let normalized = normalize_view_name(&name);
     let mut i = start + 1;
     // Skip an optional `( ... )` argument list (present for normal adapters;
