@@ -8,6 +8,51 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### DevTools multi-device connect closed: per-connection attribution over the real DevTools wire (FLUX-061) — `[verified]`
+- **The row's blocked noun, landed as working code.** The session-model half
+  was already in (`DevToolsState`'s per-host session map + host picker), but
+  the row's stated keying "by the `EnrichedTelemetryEvent` source" had been
+  blocked on a protocol gap since 2026-08-29: the `0x10`/`0x12` DevTools
+  frames carry no host discriminator, so with two devices connected at once
+  every event was attributed to whichever host announced most recently
+  (proven by the interleaved-telemetry e2e).
+  - **Wire (ADR-0062):** the dev server assigns each accepted host
+    connection a stable `host_id` (`u32`, monotonic, `0` = no identity) at
+    handshake and stamps every DevTools-bound frame with it — new kinds
+    `0x13 TaggedTelemetry` and `0x14 TaggedHostAnnounce` extend the ADR-0039
+    registry (`crates/flux-ir-serde/src/telemetry/tagged.rs`) without
+    touching any host-facing frame, so `PROTOCOL_VERSION` stays `3` and no
+    host rebuild is required. Kind isolation (`0x13` never decodes as
+    `0x10`/`0x12`, and vice versa) is pinned in `telemetry_round_trip.rs`.
+  - **Server:** `handle_hello` compiles the reply first and announces only
+    on acceptance (audit C7's "only an Init means accepted" now also governs
+    the DevTools announce — a per-id map would otherwise cache a phantom
+    identity); the session task retains its id and threads it into
+    `route_telemetry` (`crates/flux-devserver/src/server/session/*.rs`);
+    the router keeps a per-id announce map (bounded, oldest evicted) and
+    replays EVERY identity plus the tagged telemetry batch on DevTools
+    connect (`crates/flux-devserver/src/debug_bridge/router.rs` +
+    `serve.rs`).
+  - **Client:** `wire_client::ingest_message` decodes `0x13`/`0x14` first
+    and routes tagged events via `DevToolsState::handle_telemetry_for` into
+    the session of the connection that emitted them; `HostKey` gained the
+    `id` field its doc note promised (taking precedence over the
+    platform+device identity), so two hosts reporting identical identities
+    (two identical simulators) stay distinct sessions, and the picker
+    labels disambiguate by `#id`. Legacy `0x10`/`0x12` kinds keep their
+    codecs and the active-key fallback path
+    (`crates/flux-devtools-ui/src/wire_client.rs` + `state/`).
+  - **Tests:** the row's Testing Decision runs against real sockets —
+    `crates/flux-devserver/tests/devtools_multi_device.rs` connects two mock
+    hosts to a real `DevServer`, streams interleaved telemetry (including a
+    frame from host A sent AFTER host B announced — the case
+    most-recent-announce routing could never attribute), and pins that the
+    DevTools client receives both identities and every event tagged with its
+    originating connection. Client-side:
+    `tagged_announces_keep_same_identity_hosts_distinct` +
+    `tagged_telemetry_routes_to_its_own_host_session` (wire_client) and
+    `tagged_telemetry_for_unknown_id_creates_its_own_session` (state).
+
 ### WebView escape hatch wired end-to-end: `WebHost` + message bridge → real sandboxed webview on both hosts (FLUX-048) — `[verified]`
 - **The row's remaining nouns, landed as working code.** The prior `done`
   claim covered the iOS half (`WebHostView` → real sandboxed `WKWebView`, dev
