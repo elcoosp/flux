@@ -121,3 +121,37 @@ mod use_resolution_tests {
         assert!(result.is_err(), "cyclic use must be rejected");
     }
 }
+
+mod capability_binding_tests {
+    use crate::type_check;
+
+    /// FLUX-046: a user-declared capability (`capability Notes { ... }`) must
+    /// bind its name in the declaring project's environment, so
+    /// `Notes.add(...)` type-checks. Before this binding the call faulted with
+    /// "unbound name" — the escape hatch's `.flux` half of the story was
+    /// dead at the type checker (only the prelude-seeded framework names
+    /// `Camera`/`Storage`/`Api`/`Auth` resolved).
+    #[test]
+    fn user_declared_capability_binds_its_name() {
+        let src = r#"
+capability Notes {
+    fn add(note: String) -> Bool
+}
+
+compo Counter
+    state saved: Bool = false
+
+    Column(gap: 8.0) {
+        Text(text: "notes")
+        Button(text: "Save", onClick: fn() { saved = Notes.add("hi") })
+    }
+"#;
+        let ast = flux_parser::parse(src, 0, "main").expect("parses");
+        let typed = type_check(&ast);
+        assert!(
+            typed.is_ok(),
+            "a declared capability name must bind for method calls: {:?}",
+            typed.err()
+        );
+    }
+}
