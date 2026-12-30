@@ -1,6 +1,12 @@
 ---
 id: FLUX-048
-status: done
+status: done   # verified 2026-12-30 (re-opened + re-closed): the iOS WKWebView half was real, but the
+               # message bridge was dead at every layer — evaluate (12,2)/sendMessage (12,3) declared in
+               # the IDL + both Hello op tables yet implemented by nothing, the compo had no bridge
+               # callback prop, the checker bound neither `WebHost` nor the `WebView` capability name,
+               # and the Android app shell never mounted an android.webkit.WebView (zero android.webkit
+               # imports; the adapter kit only recorded props). All nouns landed 2026-12-30 — see the
+               # Unreleased CHANGELOG entry (Android renderer leg CI-verified: :app needs the SDK).
 lane: LANE-Q
 phase: "Phase 6"
 blocked_by: []
