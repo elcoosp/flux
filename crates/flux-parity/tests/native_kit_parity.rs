@@ -52,6 +52,13 @@ const KIT_FIXTURES: &[KitFixture] = &[
         name: "Stack",
         source: "compo Hello\n  Stack {\n    Text(\"a\")\n  }\n",
     },
+    // FLUX-048: `WebHost` carries BOTH the `src` prop and the message-bridge
+    // callback prop (`onMessage`) — the row's contract — and must map to the
+    // expected native view (WKWebView / WebView) on both backends.
+    KitFixture {
+        name: "WebHost",
+        source: "compo Hello\n  WebHost(src: \"https://example.com\", onMessage: {})\n",
+    },
 ];
 
 #[test]
