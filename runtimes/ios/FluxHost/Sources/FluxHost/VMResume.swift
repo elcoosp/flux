@@ -109,6 +109,30 @@ extension FluxBytecodeVM {
                              stringTable: stringTable, capRegistry: capRegistry, permissions: permissions, programBytes: programBytes)
     }
 
+    /// Assembles a DevTools debug-suspend continuation (FLUX-062) at program
+    /// index `at`: a pause/step/breakpoint boundary, not an `AWAIT` — the
+    /// executor parks it instead of resolving a future, and resuming re-enters
+    /// with the captured register file untouched (the caller passes
+    /// `state.registers[0]` back as the resume value so `r0` is preserved).
+    private static func debugSuspendAt<S: SignalStore>(
+        _ program: [Instruction],
+        at index: Int,
+        regs: [FluxValue],
+        gas: UInt32,
+        signals: S,
+        programBytes: [UInt8]
+    ) -> SuspendState {
+        SuspendState(
+            program: programBytes,
+            resumeOffset: program[index].offset,
+            registers: regs,
+            gasRemaining: gas,
+            signals: signals.snapshot(),
+            futureReg: 0,
+            debug: true
+        )
+    }
+
     /// Core interpreter tail: runs from `startOffset` with a caller-supplied live
     /// `registers`/`gas` (used by `resume` to restore the captured continuation).
     static func execTailWith<S: SignalStore>(
@@ -138,6 +162,14 @@ extension FluxBytecodeVM {
             let instr = program[ip]
             let op = instr.opcode
             if op == .halt { break }
+            // DevTools gate (FLUX-062): a paused/breakpoint run suspends BEFORE
+            // executing, so the debugger observes the exact instruction boundary
+            // it stopped at (zero cost when no debugger attached: one boolean read).
+            if fluxDebugGate.suspendBefore(instr.offset) {
+                return .success(.suspended(debugSuspendAt(
+                    program, at: ip, regs: regs, gas: gas, signals: signals, programBytes: programBytes
+                )))
+            }
             if gas == 0 { return .failure(.gasExhausted(offset: instr.offset)) }
             gas -= 1
             regs[15] = .int(Int64(gas))
@@ -173,11 +205,26 @@ extension FluxBytecodeVM {
                 )
                 if case let .jump(target) = step {
                     ip = target
+                    // DevTools gate (FLUX-062): a `step` pauses at the next
+                    // boundary even across a taken branch.
+                    if target < program.count, fluxDebugGate.suspendAfterStep() {
+                        return .success(.suspended(debugSuspendAt(
+                            program, at: target, regs: regs, gas: gas, signals: signals, programBytes: programBytes
+                        )))
+                    }
                     continue
                 }
                 // `.proceed` falls through to the `ip` advance below.
             }
             ip = nextIP
+            // DevTools gate (FLUX-062): a `step` runs exactly this one
+            // instruction, then pauses at the next boundary. At the end of the
+            // program the loop halts normally instead.
+            if nextIP < program.count, fluxDebugGate.suspendAfterStep() {
+                return .success(.suspended(debugSuspendAt(
+                    program, at: nextIP, regs: regs, gas: gas, signals: signals, programBytes: programBytes
+                )))
+            }
         }
         } catch let err as VmError {
             return .failure(err)
