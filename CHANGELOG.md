@@ -8,6 +8,49 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### DevTools on-device verification closed: the debugger's command half reaches the live host (FLUX-062) — `[verified]`
+- **The row's re-verification found the loop half-real and closed it with
+  working code.** The 2026-08-30 leg proved the telemetry direction end to
+  end, but the control direction was scaffolding: the dev server's
+  `devtools_drain` task received every `DebugCommand` (`0x11`) the DevTools
+  clients sent and discarded it ("observed but not forwarded" — the code
+  audit's §6.3 HIGH finding), the bridge dropped the echo `command_id` while
+  routing, and neither host decoded `0x11` at all (the Kotlin host raised a
+  WIRE banner per command, so real devices would have broken). Under
+  roadmap §6's "ship it, not scaffold it" bar, a debugger that cannot
+  pause/step/resume a real running app is not on-device verification.
+  - **Server relay (`crates/flux-devserver`):** each accepted host session
+    registers a command sink under its ADR-0062 connection id
+    (`Shared::register_host_sink`, `server.rs`); the drain task became the
+    command relay — encode, fan out to every live session
+    (`Shared::forward_command`), and each session task drains its sink into
+    the host's `:7331` socket so debugger commands interleave with
+    Init/Delta on the one wire the device owns. The echo `command_id`
+    survives the whole path (`DevToolsRouter` carries `DebugCommandFrame`,
+    not the bare command). Dead or stalled sessions are pruned by the
+    fan-out itself (audit H15's eviction policy, command side). Pinned e2e
+    by `tests/devtools_host_commands.rs` over real sockets.
+  - **Android host (`runtimes/android/host`):** the `0x11` decode arm
+    (`wire/FrameDeserializerDebug.kt`, fail-closed versioning per ADR-0056),
+    the VM-execution gate (`vm/debug/DebugControl.kt`: pause before the next
+    instruction, step = exactly one instruction then pause, breakpoints at
+    the offset, resume drains parked continuations), the per-instruction
+    interpreter gate (`Interp.execTail`, zero release cost per ADR-0040), and
+    executor parking through the resumable path
+    (`FluxExecutorDebug.kt` + debug-aware `dispatchAsync`) so a paused run
+    parks instead of faulting `INVALID_DISPATCH`. `RequestSnapshot` re-emits
+    the current signal cells through the existing telemetry path
+    (ADR-0042 base state). JVM suite green, incl. the ISA conformance vectors.
+  - **iOS host (`runtimes/ios/FluxHost`):** the same mirror —
+    `FrameDeserializerDebug.decodeDebugCommand`, `DebugGate` +
+    `fluxDebugGate`, the `execTailWith` gate, debug-aware parking in the
+    resumable driver, `handleFrame` routing, `emitStateSnapshot` (run by the
+    `ios-check` CI job; not runnable on this Linux box).
+  - **Runnable demo:** `cargo run --example host_emulator -p
+    flux-devtools-ui` consumes the commands too — Pause/Step/Resume/breakpoint
+    drive its synthetic VM stream — so `flux-devtools` + the emulator
+    demonstrate the whole loop without a device.
+
 ### DevTools multi-device connect closed: per-connection attribution over the real DevTools wire (FLUX-061) — `[verified]`
 - **The row's blocked noun, landed as working code.** The session-model half
   was already in (`DevToolsState`'s per-host session map + host picker), but
