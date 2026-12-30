@@ -190,3 +190,26 @@ fn set_host_is_idempotent_for_an_existing_key() {
         "re-announcing the same host must not create a duplicate session",
     );
 }
+
+// ── FLUX-061 multi-device attribution (ADR-0062) ────────────────────────────
+
+/// Telemetry arriving for a host id the client has no announce for (e.g. the
+/// announce frame lagged the first telemetry batch) must still create that
+/// connection's session — keyed by the id, not collapsed into the active
+/// session — and the identity degrades gracefully until the announce lands.
+#[test]
+fn tagged_telemetry_for_unknown_id_creates_its_own_session() {
+    let state = DevToolsState::new();
+    state.handle_telemetry_for(7, step(5));
+    let key = state
+        .host_keys()
+        .into_iter()
+        .find(|k| k.id == Some(7))
+        .expect("session keyed by the unknown connection id");
+    let session = state.session_state(&key).expect("session present");
+    assert_eq!(session.timeline_len(), 1);
+    assert_eq!(session.vm_state().bytecode_offset, Some(5));
+    // Identity is unknown until the announce arrives; the label still
+    // disambiguates by id.
+    assert_eq!(key.label(), "host #7");
+}
