@@ -14,7 +14,7 @@ use std::sync::Arc;
 use anyhow::Context as _;
 use flux_ir_serde::{
     DebugCommand, DebugCommandFrame, EnrichedTelemetryEvent, EnrichedTelemetryFrame,
-    enrich_telemetry,
+    TaggedHostAnnounceFrame, TaggedTelemetryFrame, enrich_telemetry,
 };
 use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
@@ -41,6 +41,28 @@ pub fn ingest_message(state: &DevToolsState, message: &Message) -> usize {
     let Message::Binary(bytes) = message else {
         return 0;
     };
+    // Multi-device first (ADR-0062): a tagged telemetry batch routes every
+    // event into the session of the connection that emitted it, and a tagged
+    // announce resolves that connection's identity. Both take precedence over
+    // the legacy single-host kinds below.
+    if let Some(frame) = TaggedTelemetryFrame::from_bytes(bytes) {
+        let count = frame.events.len();
+        for event in frame.events {
+            state.handle_telemetry_for(frame.host_id, event);
+        }
+        return count;
+    }
+    if let Some(announce) = TaggedHostAnnounceFrame::from_bytes(bytes) {
+        state.set_host_tagged(
+            announce.host_id,
+            crate::state::HostInfo {
+                platform: announce.platform,
+                device: announce.device,
+                capabilities: announce.capabilities,
+            },
+        );
+        return 0;
+    }
     // Try the enriched (server → DevTools) frame first, then fall back to a raw
     // host-style frame enriched client-side.
     let events: Vec<EnrichedTelemetryEvent> = match EnrichedTelemetryFrame::from_bytes(bytes) {
