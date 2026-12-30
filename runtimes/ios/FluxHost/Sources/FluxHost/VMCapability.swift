@@ -102,7 +102,8 @@ extension FluxBytecodeVM {
                 registers: regs,
                 gasRemaining: gas,
                 signals: written,
-                futureReg: instr.u8(1)
+                futureReg: instr.u8(1),
+                debug: false
             ))
         case .error:
             throw VmError.typeMismatch(offset: instr.offset)
