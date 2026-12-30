@@ -21,31 +21,31 @@ use super::error::{HandlerCompileError, narrow_count, variant_tag};
 /// name hash would silently diverge from those small sequential ids and make
 /// every `CALL_CAP` fault with `TYPE_MISMATCH`.
 ///
-/// Names outside the MLP manifest fall back to a blake3-derived id so the
-/// emitter never ICEs on an as-yet-unregistered capability; the type checker is
-/// expected to have rejected such names earlier.
+/// Names outside the MLP manifest are USER capabilities (FLUX-046): their id is
+/// the shared `derive_capability_id` derivation — FNV-1a masked into the
+/// reserved `[USER_CAP_BASE, USER_CAP_BASE + 0x1000)` band — so the server and
+/// both native hosts agree on the exact bytes by deriving them from the same
+/// name (AGENTS.md §3.4). The former blake3 fallback produced ids no host could
+/// precompute, so a user module could never register to receive the call.
 #[must_use]
 pub(crate) fn cap_id_for(name: &str) -> u32 {
     if let Some(id) = CapabilityIdl::id_for(name) {
         return id;
     }
-    let hash = blake3::hash(name.as_bytes());
-    u32::from_le_bytes(hash.as_bytes()[..4].try_into().unwrap())
+    flux_types::capabilities::derive_capability_id(name)
 }
 
 /// Resolves a capability `(name, method)` pair to its `CALL_CAP` `method_id`.
 ///
 /// Mirrors [`cap_id_for`]: the numeric id comes from
-/// [`flux_types::CAPABILITY_IDL`], with a blake3 fallback for unregistered
-/// pairs.
+/// [`flux_types::CAPABILITY_IDL`]; a user capability (outside the manifest)
+/// derives it with `derive_method_id` into the same reserved band.
 #[must_use]
 pub(crate) fn cap_method_id_for(cap: &str, method: &str) -> u16 {
     if let Some(id) = CapabilityIdl::method_id_for(cap, method) {
         return id;
     }
-    let key = format!("{cap}.{method}");
-    let hash = blake3::hash(key.as_bytes());
-    u16::from_le_bytes(hash.as_bytes()[..2].try_into().unwrap())
+    flux_types::capabilities::derive_method_id(method)
 }
 
 /// The built-in list methods exposed on a list signal in handler bodies
