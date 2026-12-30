@@ -130,14 +130,22 @@ internal fun devRegistryEntries(
             signals.write(92u, FluxValue.NullVal)
             92u
         }
-        // WebView (12): escape-valve native web content (FLUX-048).
-        // `load` (12,1) records the requested `src` into signal 82 so
-        // the UI kit can mount a sandboxed WebView; no OS permission
-        // required (PermissionKind::None).
+        // WebView (12): escape-valve native web content (FLUX-048). All three
+        // ops route through the injectable [NativeCapabilityHost] seam exactly
+        // like caps 6..=11: `load` (12,1) navigates the live webview, `evaluate`
+        // (12,2) runs JS in the page, `sendMessage` (12,3) posts to the host↔web
+        // bridge. The default dev host echoes deterministically (headless JVM
+        // tests; the load echo keeps the signal-82 contract), and the app shell
+        // performs the real WKWebView / android.webkit calls. No OS permission
+        // is required (PermissionKind::None) — sandboxing is the containment.
         put(12u, 1u.toUShort()) { args, signals ->
-            val src = (args as? FluxValue.RecordVal)?.fields?.firstOrNull()?.value ?: FluxValue.NullVal
-            signals.write(82u, src)
-            82u
+            nativeHost.call(12u, 1u.toUShort(), args, signals)
+        }
+        put(12u, 2u.toUShort()) { args, signals ->
+            nativeHost.call(12u, 2u.toUShort(), args, signals)
+        }
+        put(12u, 3u.toUShort()) { args, signals ->
+            nativeHost.call(12u, 3u.toUShort(), args, signals)
         }
         // NativeModule (13): wraps an arbitrary native SDK through the
         // `.native` escape hatch (FLUX-046). `invoke` (13,1) records the
