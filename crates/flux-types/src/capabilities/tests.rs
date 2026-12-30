@@ -255,3 +255,26 @@ const _: fn() = || {
         why: String::new(),
     };
 };
+
+/// FLUX-046: the user-capability band (`[USER_CAP_BASE, USER_CAP_BASE + 0x1000)`)
+/// is the native-module escape hatch, so every id in it must gate on
+/// `NativeModule` (the explicit `.native` grant) — deny-by-default. Ids outside
+/// BOTH the framework manifest and the user band stay ungated (`None`), which
+/// every host treats as `CAPABILITY_DENIED` (fail-closed).
+#[test]
+fn user_band_requires_native_module_permission() {
+    let notes = derive_capability_id("Notes");
+    let add = derive_method_id("add");
+    assert!(
+        (USER_CAP_BASE..USER_CAP_BASE + 0x1000).contains(&notes),
+        "the derivation must land in the reserved user band: {notes:#x}"
+    );
+    assert_eq!(
+        required_permission(notes, add),
+        Some(PermissionKind::NativeModule),
+        "a user capability must require the explicit .native grant"
+    );
+    // An id that is neither framework (1..=15) nor derived-user must stay
+    // ungated-by-table (the hosts fault it as CAPABILITY_DENIED — fail-closed).
+    assert_eq!(required_permission(0xDEAD_BEEF, 0), None);
+}
