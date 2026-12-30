@@ -10,7 +10,8 @@
 
 use flux_ir_serde::{
     DebugCommand, DebugCommandFrame, EnrichedTelemetryEvent, EnrichedTelemetryFrame,
-    FRAME_DEBUG_COMMAND, FRAME_TELEMETRY, Rect, Registers, TelemetryEvent, TelemetryFrame,
+    FRAME_DEBUG_COMMAND, FRAME_TELEMETRY, HostAnnounceFrame, MAGIC, PROTOCOL_VERSION, Rect,
+    Registers, TelemetryEvent, TelemetryFrame,
 };
 use flux_syntax::{EffectId, NodeId, SignalId, Span, Value};
 
@@ -452,4 +453,151 @@ fn host_network_telemetry_decodes_to_network_events() {
         }
         other => panic!("expected NetworkResponse, got {other:?}"),
     }
+}
+
+// ── FLUX-061 tagged multi-device frames (ADR-0062) ──────────────────────────
+//
+// The DevTools channel carries streams from MULTIPLE hosts on one connection,
+// so the server tags each DevTools-bound frame with the stable per-connection
+// `host_id` it assigned at handshake (FLUX-061 "keyed by the
+// `EnrichedTelemetryEvent` source"). Two new server → DevTools kinds extend
+// the ADR-0039 registry without touching any host-facing frame: `0x13`
+// TaggedTelemetry and `0x14` TaggedHostAnnounce.
+
+use flux_ir_serde::{
+    FRAME_HOST_ANNOUNCE_TAGGED, FRAME_TAGGED_TELEMETRY, TaggedHostAnnounceFrame,
+    TaggedTelemetryFrame,
+};
+
+fn enriched_sample() -> Vec<EnrichedTelemetryEvent> {
+    vec![
+        EnrichedTelemetryEvent::VmStep {
+            bytecode_offset: 111,
+            opcode: 0x01,
+            registers: regs(Value::Int(1)),
+            gas_remaining: 900,
+            source_span: None,
+        },
+        EnrichedTelemetryEvent::HandlerInvocation {
+            handler_id: 3,
+            is_start: false,
+            gas_used: Some(12),
+            source_span: None,
+        },
+    ]
+}
+
+#[test]
+fn tagged_telemetry_frame_round_trips() {
+    let frame = TaggedTelemetryFrame {
+        version: PROTOCOL_VERSION,
+        host_id: 7,
+        event_count: 2,
+        events: enriched_sample(),
+    };
+    let bytes = frame.to_bytes();
+    // Conformance: header shape `MAGIC(4) version(1) kind(0x13) host_id(4)`.
+    assert_eq!(&bytes[0..4], &MAGIC.to_le_bytes(), "magic prefix");
+    assert_eq!(bytes[4], PROTOCOL_VERSION, "version byte");
+    assert_eq!(bytes[5], FRAME_TAGGED_TELEMETRY, "kind byte 0x13");
+    assert_eq!(
+        u32::from_le_bytes([bytes[6], bytes[7], bytes[8], bytes[9]]),
+        7,
+        "host id follows the kind byte"
+    );
+
+    let decoded = TaggedTelemetryFrame::from_bytes(&bytes).expect("decodes");
+    assert_eq!(decoded.host_id, 7);
+    assert_eq!(decoded.events, frame.events);
+    assert_eq!(decoded.version, PROTOCOL_VERSION);
+}
+
+#[test]
+fn tagged_telemetry_is_kind_isolated_from_host_frames() {
+    // A `0x13` frame must NOT decode as any host-facing `0x10` telemetry
+    // frame — otherwise a DevTools-bound batch could be misparsed as host
+    // input (or vice versa) somewhere upstream of the kind dispatch.
+    let bytes = TaggedTelemetryFrame {
+        version: PROTOCOL_VERSION,
+        host_id: 3,
+        event_count: 2,
+        events: enriched_sample(),
+    }
+    .to_bytes();
+    assert!(TelemetryFrame::from_bytes(&bytes).is_none(), "raw 0x10");
+    assert!(
+        EnrichedTelemetryFrame::from_bytes(&bytes).is_none(),
+        "enriched 0x10"
+    );
+}
+
+#[test]
+fn tagged_host_announce_frame_round_trips() {
+    let frame = TaggedHostAnnounceFrame {
+        version: PROTOCOL_VERSION,
+        host_id: 42,
+        platform: "ios".to_string(),
+        device: "iPhone17,1".to_string(),
+        capabilities: vec![(
+            "web".to_string(),
+            12u32,
+            vec!["evaluate".to_string(), "sendMessage".to_string()],
+        )],
+    };
+    let bytes = frame.to_bytes();
+    assert_eq!(bytes[5], FRAME_HOST_ANNOUNCE_TAGGED, "kind byte 0x14");
+    assert_eq!(
+        u32::from_le_bytes([bytes[6], bytes[7], bytes[8], bytes[9]]),
+        42,
+        "host id follows the kind byte"
+    );
+
+    let decoded = TaggedHostAnnounceFrame::from_bytes(&bytes).expect("decodes");
+    assert_eq!(decoded, frame);
+}
+
+#[test]
+fn tagged_host_announce_is_kind_isolated_from_legacy_announce() {
+    let bytes = TaggedHostAnnounceFrame {
+        version: PROTOCOL_VERSION,
+        host_id: 1,
+        platform: "android".to_string(),
+        device: "Pixel 8".to_string(),
+        capabilities: Vec::new(),
+    }
+    .to_bytes();
+    assert!(
+        HostAnnounceFrame::from_bytes(&bytes).is_none(),
+        "legacy 0x12 must not swallow the tagged frame"
+    );
+}
+
+#[test]
+fn tagged_frames_fail_closed_on_malformed_input() {
+    let good = TaggedTelemetryFrame {
+        version: PROTOCOL_VERSION,
+        host_id: 7,
+        event_count: 2,
+        events: enriched_sample(),
+    }
+    .to_bytes();
+    // Truncated inside the host_id field: no frame decodes.
+    assert!(TaggedTelemetryFrame::from_bytes(&good[..8]).is_none());
+    // Unsupported protocol version fails closed (ADR-0056 discipline).
+    let mut bad_version = good.clone();
+    bad_version[4] = PROTOCOL_VERSION.saturating_add(1);
+    assert!(TaggedTelemetryFrame::from_bytes(&bad_version).is_none());
+
+    let announce = TaggedHostAnnounceFrame {
+        version: PROTOCOL_VERSION,
+        host_id: 1,
+        platform: "android".to_string(),
+        device: "Pixel 8".to_string(),
+        capabilities: Vec::new(),
+    }
+    .to_bytes();
+    assert!(TaggedHostAnnounceFrame::from_bytes(&announce[..9]).is_none());
+    let mut bad_announce = announce;
+    bad_announce[4] = 0;
+    assert!(TaggedHostAnnounceFrame::from_bytes(&bad_announce).is_none());
 }
