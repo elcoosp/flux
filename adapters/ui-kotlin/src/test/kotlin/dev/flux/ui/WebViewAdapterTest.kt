@@ -1,5 +1,6 @@
 package dev.flux.ui
 
+import java.lang.ref.WeakReference
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
@@ -32,4 +33,27 @@ class WebViewAdapterTest {
         assertNull(view.getProperty(WebViewAdapter.PROP_SRC))
         assertEquals(false, view.getProperty(WebViewAdapter.PROP_HAS_SRC))
     }
+}
+
+// ── FLUX-048: the onMessage message-bridge callback identity ─────────────────
+
+@Test
+fun `bindHandler records the onMessage identity and node id`() {
+    val adapter = WebViewAdapter.create()
+    val view = adapter.create(5u)
+    val props = propsOf(PropsIndex.WEBVIEW_ON_MESSAGE to FluxValue.HandlerRef(77u))
+    adapter.bindHandler(view, props, WeakReference(null), 5u)
+    assertEquals(77u, view.getProperty(WebViewAdapter.PROP_ON_MESSAGE_HANDLER))
+    assertEquals(5u, view.getProperty(FluxNativeView.PROP_NODE_ID))
+}
+
+@Test
+fun `destroy clears the onMessage identity`() {
+    val adapter = WebViewAdapter.create()
+    val view = adapter.create(6u)
+    val props = propsOf(PropsIndex.WEBVIEW_ON_MESSAGE to FluxValue.HandlerRef(77u))
+    adapter.bindHandler(view, props, WeakReference(null), 6u)
+    adapter.destroy(view)
+    assertEquals(0u, view.getProperty(WebViewAdapter.PROP_ON_MESSAGE_HANDLER))
+    assertNull(view.getProperty(WebViewAdapter.PROP_EXECUTOR))
 }
