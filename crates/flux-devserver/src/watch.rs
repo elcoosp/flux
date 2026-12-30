@@ -213,10 +213,10 @@ pub(crate) fn compile_and_broadcast(shared: &Arc<Shared>) -> bool {
     // These are best-effort: a disconnected client is pruned by
     // `route_telemetry`.
     for json in &perf_json {
-        shared
-            .devtools_router
-            .lock()
-            .route_telemetry(&flux_ir_serde::TelemetryEvent::perf_record(json.clone()));
+        shared.devtools_router.lock().route_telemetry(
+            &flux_ir_serde::TelemetryEvent::perf_record(json.clone()),
+            None,
+        );
     }
     sent
 }
