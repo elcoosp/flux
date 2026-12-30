@@ -197,11 +197,10 @@ fn spawn_inbound<S>(
             };
             match DebugCommandFrame::from_bytes(bytes) {
                 Some(frame) => {
-                    // `DebugCommandFrame` wraps a `DebugCommand` plus
-                    // an echo `command_id`. `route_command` takes the
-                    // inner command; the id is a client-side receipt
-                    // handle the host reconstructs when it replies.
-                    if !router.lock().route_command(frame.command) {
+                    // The whole frame travels the relay (FLUX-062): the echo
+                    // `command_id` the DevTools client minted must reach the
+                    // host intact, not be re-derived server-side.
+                    if !router.lock().route_command(frame) {
                         tracing::debug!("devtools: host gone; command dropped");
                     }
                 }
