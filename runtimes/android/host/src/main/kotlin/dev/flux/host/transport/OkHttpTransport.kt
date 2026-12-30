@@ -20,6 +20,10 @@ import kotlin.coroutines.resume
  * "Reconnecting..." state (Appendix D §D.13) rather than crashing.
  *
  * @property url the `ws://` dev-server URL.
+ * @property userModules the FLUX-046 user-capability modules this build
+ *   registered; each is appended to the Hello handshake's advertised
+ *   capability table so the server's `is_satisfied` check can match a
+ *   user-declared `capability Notes { ... }` against what the host resolves.
  */
 public class OkHttpTransport(
     private val url: String,
@@ -28,6 +32,7 @@ public class OkHttpTransport(
             .Builder()
             .pingInterval(15, TimeUnit.SECONDS)
             .build(),
+    private val userModules: List<Triple<String, UInt, List<String>>> = emptyList(),
 ) : FluxTransport {
     private var socket: WebSocket? = null
     private val listeners = mutableListOf<(ByteArray) -> Unit>()
@@ -55,7 +60,7 @@ public class OkHttpTransport(
                         // A pairing token from `FLUX_DEV_TOKEN` is appended when the
                         // dev server was started with `--token`.
                         val devToken = System.getenv("FLUX_DEV_TOKEN")
-                        val hello = helloFrameBytes("android", "android", devToken)
+                        val hello = helloFrameBytes("android", "android", devToken, userModules)
                         socket?.send(okio.ByteString.of(*hello))
                     }
 
