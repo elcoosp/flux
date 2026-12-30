@@ -107,6 +107,21 @@ public sealed interface DebugCommand {
     public data object RequestSnapshot : DebugCommand
 }
 
+/**
+ * A decoded `DebugCommand` frame (Appendix D §D.12, kind `0x11`, ADR-0039):
+ * the command plus the echo `command_id` the DevTools client minted. The id
+ * travels with the command so a future host reply can echo it verbatim; the
+ * v1 wire contract defines no ack frame, so [DebugControl] carries the
+ * command alone.
+ */
+public data class DebugCommandFrame(
+    val commandId: UInt,
+    val command: DebugCommand,
+)
+
+/** The DevTools → host command frame header kind (Appendix D §D.12, ADR-0039). */
+internal const val FRAME_DEBUG_COMMAND: UByte = 0x11u
+
 /** The `MAGIC` header for every Flux wire frame (Appendix D §D.1). */
 internal const val MAGIC: UInt = 0x465C5558u
 
