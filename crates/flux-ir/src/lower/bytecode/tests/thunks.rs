@@ -223,3 +223,76 @@ fn opt_field_lowers_to_is_null_and_get_field() {
         "OptField must emit GET_FIELD for the present-base path: {bytecode:?}"
     );
 }
+
+#[test]
+fn user_capability_call_lowers_to_user_band_ids() {
+    // FLUX-046 (AGENTS.md §3.4): a user-declared capability (a name OUTSIDE the
+    // frozen CAPABILITY_IDL manifest) must lower to the reserved user band via
+    // `derive_capability_id` — FNV-1a masked into `[0x1000, 0x2000)` — so the
+    // server and both native hosts agree on the exact `(cap_id, method_id)`
+    // bytes by deriving them from the same names. The former blake3 fallback
+    // produced ids no host could precompute, so a user module could never be
+    // registered to receive the call.
+    let call = Expr {
+        kind: ExprKind::Call {
+            callee: Box::new(Expr {
+                kind: ExprKind::Field {
+                    base: Box::new(ident("Notes")),
+                    field: Ident {
+                        name: "add".to_owned(),
+                        span: span(),
+                    },
+                },
+                span: span(),
+            }),
+            args: vec![flux_parser::Arg::Positional(Expr {
+                kind: ExprKind::Str(vec![flux_parser::StrPart::Text("hi".to_owned())]),
+                span: span(),
+            })],
+            trailing: None,
+        },
+        span: span(),
+    };
+    let body = Block {
+        params: vec![],
+        items: vec![BlockItem::Expr(call)],
+        span: span(),
+    };
+    let (bytecode, _) = compile_handler(
+        &body,
+        &count_scope(),
+        &std::collections::HashSet::new(),
+        &IrMetadata {
+            field_indices: &std::collections::HashMap::new(),
+            expr_types: &std::collections::HashMap::new(),
+        },
+        &mut std::collections::HashMap::new(),
+        span(),
+        &mut |_s| StringTable::new().intern(_s),
+    )
+    .unwrap_or_else(|e| panic!("Notes.add lowers to CALL_CAP: {e:?}"));
+    assert!(
+        bytecode.contains(&raw::CALL_CAP),
+        "Notes.add must lower to CALL_CAP: {bytecode:?}"
+    );
+    let pos = bytecode
+        .iter()
+        .position(|b| *b == raw::CALL_CAP)
+        .expect("CALL_CAP opcode present");
+    let cap_id = u32::from_le_bytes(bytecode[pos + 2..pos + 6].try_into().unwrap());
+    let method_id = u16::from_le_bytes(bytecode[pos + 6..pos + 8].try_into().unwrap());
+    assert_eq!(
+        cap_id,
+        flux_types::capabilities::derive_capability_id("Notes"),
+        "user capability cap_id must be the shared FNV derivation (user band)"
+    );
+    assert_eq!(
+        method_id,
+        flux_types::capabilities::derive_method_id("add"),
+        "user capability method_id must be the shared FNV derivation (user band)"
+    );
+    assert!(
+        cap_id >= flux_types::capabilities::USER_CAP_BASE,
+        "user capability ids must never collide with the framework band (1..=15)"
+    );
+}
