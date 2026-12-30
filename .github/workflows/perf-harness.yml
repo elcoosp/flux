@@ -65,6 +65,18 @@ jobs:
           java-version: "21"
       - name: Run perf harness (core + android host gate)
         run: bash scripts/run-perf-harness.sh --json perf-metric-record.json
+      - name: FLUX-065 fail-closed pin — device mode must reject a device-less run
+        # RED-ON-REVERT applied to the --require-ios-device contract: on a
+        # runner with no attached iOS device the device mode MUST exit non-zero
+        # (a green device-mode run without numbers would be a lie). If the
+        # fail-closed branch is deleted from scripts/run-perf-harness.sh, this
+        # step goes red (the script would SKIP and exit 0 instead).
+        run: |
+          if bash scripts/run-perf-harness.sh --require-ios-device --outdir /tmp/flux-require-probe; then
+            echo "::error::--require-ios-device exited 0 with no device attached — the fail-closed branch is broken"
+            exit 1
+          fi
+          echo "fail-closed device mode rejected the device-less run as designed (exit non-zero)"
       - name: Upload metric record
         if: always()
         uses: actions/upload-artifact@v4
