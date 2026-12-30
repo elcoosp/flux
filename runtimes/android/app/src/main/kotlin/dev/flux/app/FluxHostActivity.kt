@@ -38,6 +38,7 @@ class FluxHostActivity : ComponentActivity() {
                             FluxSession.Factory(
                                 wsUrl,
                                 nativeHost = AndroidNativeCapabilityHost(this),
+                                notesModule = dev.flux.host.vm.NotesModule(this.filesDir),
                             ),
                     )
                 FluxRoot(session)
