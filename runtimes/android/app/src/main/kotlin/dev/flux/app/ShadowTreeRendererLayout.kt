@@ -36,6 +36,7 @@ internal fun RenderColumn(
     onButtonClick: (UInt, UInt) -> Unit,
     routerVersion: Int,
     onTextChange: (UInt, UInt, String) -> Unit = { _, _, _ -> },
+    onWebMessage: (UInt, UInt, String) -> Unit = { _, _, _ -> },
     imageCache: ImageCache,
     assetBaseUrl: String = "http://localhost:7332/assets/",
 ) {
@@ -49,6 +50,7 @@ internal fun RenderColumn(
                 onButtonClick,
                 routerVersion,
                 onTextChange,
+                onWebMessage,
                 imageCache = imageCache,
                 assetBaseUrl = assetBaseUrl,
             )
@@ -63,6 +65,7 @@ internal fun RenderRow(
     onButtonClick: (UInt, UInt) -> Unit,
     routerVersion: Int,
     onTextChange: (UInt, UInt, String) -> Unit = { _, _, _ -> },
+    onWebMessage: (UInt, UInt, String) -> Unit = { _, _, _ -> },
     imageCache: ImageCache,
     assetBaseUrl: String = "http://localhost:7332/assets/",
 ) {
@@ -80,6 +83,7 @@ internal fun RenderRow(
                 onButtonClick,
                 routerVersion,
                 onTextChange,
+                onWebMessage,
                 childModifier,
                 imageCache = imageCache,
                 assetBaseUrl = assetBaseUrl,
@@ -99,6 +103,7 @@ internal fun RenderStack(
     onButtonClick: (UInt, UInt) -> Unit,
     routerVersion: Int,
     onTextChange: (UInt, UInt, String) -> Unit = { _, _, _ -> },
+    onWebMessage: (UInt, UInt, String) -> Unit = { _, _, _ -> },
     imageCache: ImageCache,
     assetBaseUrl: String = "http://localhost:7332/assets/",
 ) {
@@ -113,6 +118,7 @@ internal fun RenderStack(
                     onButtonClick,
                     routerVersion,
                     onTextChange,
+                onWebMessage,
                     imageCache = imageCache,
                     assetBaseUrl = assetBaseUrl,
                 )
@@ -132,6 +138,7 @@ internal fun RenderGrid(
     onButtonClick: (UInt, UInt) -> Unit,
     routerVersion: Int,
     onTextChange: (UInt, UInt, String) -> Unit = { _, _, _ -> },
+    onWebMessage: (UInt, UInt, String) -> Unit = { _, _, _ -> },
     imageCache: ImageCache,
     assetBaseUrl: String = "http://localhost:7332/assets/",
 ) {
@@ -149,6 +156,7 @@ internal fun RenderGrid(
                 onButtonClick,
                 routerVersion,
                 onTextChange,
+                onWebMessage,
                 imageCache = imageCache,
                 assetBaseUrl = assetBaseUrl,
             )
@@ -183,6 +191,7 @@ internal fun RenderSafeArea(
     onButtonClick: (UInt, UInt) -> Unit,
     routerVersion: Int,
     onTextChange: (UInt, UInt, String) -> Unit = { _, _, _ -> },
+    onWebMessage: (UInt, UInt, String) -> Unit = { _, _, _ -> },
     imageCache: ImageCache,
     assetBaseUrl: String = "http://localhost:7332/assets/",
 ) {
@@ -195,6 +204,7 @@ internal fun RenderSafeArea(
                 onButtonClick,
                 routerVersion,
                 onTextChange,
+                onWebMessage,
                 imageCache = imageCache,
                 assetBaseUrl = assetBaseUrl,
             )
@@ -215,6 +225,7 @@ internal fun RenderScrollView(
     onButtonClick: (UInt, UInt) -> Unit,
     routerVersion: Int,
     onTextChange: (UInt, UInt, String) -> Unit = { _, _, _ -> },
+    onWebMessage: (UInt, UInt, String) -> Unit = { _, _, _ -> },
     imageCache: ImageCache,
     assetBaseUrl: String = "http://localhost:7332/assets/",
 ) {
@@ -231,6 +242,7 @@ internal fun RenderScrollView(
                 onButtonClick,
                 routerVersion,
                 onTextChange,
+                onWebMessage,
                 imageCache = imageCache,
                 assetBaseUrl = assetBaseUrl,
             )
