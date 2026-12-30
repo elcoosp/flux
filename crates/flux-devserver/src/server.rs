@@ -9,6 +9,7 @@
 //! Compile work — the only CPU-bound step — is pushed onto Tokio's blocking pool
 //! with `spawn_blocking`, keeping the I/O reactor free (brittleness issue 6).
 
+use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -22,9 +23,15 @@ use crate::debug_bridge::DevToolsRouter;
 use crate::error::DevServerError;
 use crate::pipeline::Pipeline;
 use crate::watch::{Watcher, collect_flux_sources};
-use flux_ir_serde::DebugCommand;
+use flux_ir_serde::DebugCommandFrame;
 
 mod session;
+
+/// Upper bound on per-session queued `DebugCommand` frames. A host session
+/// always drains its queue in the same `select!` that services the socket, so
+/// this only fills when the host's TCP write stalls; beyond it the session is
+/// evicted like a lagging broadcast client (audit H15's policy, command side).
+const HOST_COMMAND_QUEUE: usize = 64;
 
 /// Shared server state: the compile pipeline plus the connected clients' queues.
 #[derive(Debug)]
@@ -47,6 +54,12 @@ pub(crate) struct Shared {
     /// §D.12.1, `flux dev --token`). `None` = accept any host (default open
     /// localhost loop).
     auth_token: Option<String>,
+    /// Live host sessions' command sinks, keyed by the server-assigned
+    /// connection id (ADR-0062): each accepted session registers an mpsc
+    /// sender whose receiver its own task drains into the socket, so
+    /// DevTools-bound `0x11` frames interleave with Init/Delta broadcast
+    /// frames on the one wire the device owns (FLUX-062).
+    host_commands: Mutex<BTreeMap<u32, tokio::sync::mpsc::Sender<Vec<u8>>>>,
 }
 
 impl Shared {
@@ -64,7 +77,45 @@ impl Shared {
             shutdown: AtomicBool::new(false),
             next_host_id: AtomicU32::new(0),
             auth_token,
+            host_commands: Mutex::new(BTreeMap::new()),
         }
+    }
+
+    /// Registers an accepted host session's command sink under its
+    /// server-assigned id (ADR-0062). Called only after the `Hello` handshake
+    /// produced an `Init` reply (audit C7: a rejected handshake never gets a
+    /// sink, so it can never receive commands).
+    pub(crate) fn register_host_sink(
+        &self,
+        host_id: u32,
+        sink: tokio::sync::mpsc::Sender<Vec<u8>>,
+    ) {
+        self.host_commands.lock().insert(host_id, sink);
+    }
+
+    /// Writes `bytes` (an encoded `0x11` `DebugCommand` frame) into every live
+    /// host session's command sink. Returns the number of sessions reached.
+    /// Sinks whose session task died (receiver dropped) or whose socket stalled
+    /// past [`HOST_COMMAND_QUEUE`] are pruned here — the registry self-cleans,
+    /// so a departed device never wedges the relay (audit H15's eviction
+    /// policy applied to the command direction).
+    pub(crate) fn forward_command(&self, bytes: Vec<u8>) -> usize {
+        use tokio::sync::mpsc::error::TrySendError;
+        let mut reached = 0;
+        self.host_commands
+            .lock()
+            .retain(|id, sink| match sink.try_send(bytes.clone()) {
+                Ok(()) => {
+                    reached += 1;
+                    true
+                }
+                Err(TrySendError::Full(_)) => {
+                    tracing::warn!(host = id, "host command queue stalled; session evicted");
+                    false
+                }
+                Err(TrySendError::Closed(_)) => false,
+            });
+        reached
     }
 
     /// The next stable per-connection host id (ADR-0062): starts at `1`, so
@@ -139,7 +190,7 @@ impl DevServer {
         // WebSocket (the only port the Simulator forwards) instead of opening a
         // separate device→:7333 socket that the Simulator cannot reach.
         let (host_command_tx, mut host_command_rx) =
-            tokio::sync::mpsc::channel::<DebugCommand>(1024);
+            tokio::sync::mpsc::channel::<DebugCommandFrame>(1024);
         let source_map = pipeline.devtools_source_map();
         let devtools_router = std::sync::Arc::new(parking_lot::Mutex::new(DevToolsRouter::new(
             source_map,
@@ -154,6 +205,7 @@ impl DevServer {
 
         let watcher = Watcher::spawn(&config, Arc::clone(&shared))?;
         let accept_task = spawn_accept_loop(ws_listener, Arc::clone(&shared));
+        let relay_shared = Arc::clone(&shared);
         let http_task = crate::assets::spawn(http_listener, config.root().to_path_buf());
 
         // DevTools WebSocket endpoint (spec §4.1): enriches host telemetry with
@@ -161,11 +213,25 @@ impl DevServer {
         // address (default 127.0.0.1:7333, NOT 0.0.0.0) so a `--ws-host 0.0.0.0`
         // LAN exposure does not also expose DevTools without an explicit opt-in.
         let devtools_addr = config.devtools_addr();
-        let devtools_drain = tokio::spawn(async move {
-            while host_command_rx.recv().await.is_some() {
-                // DevTools commands are currently observed but not forwarded to
-                // the live host session (forwarding is owned by the host-session
-                // agent, §4.3). Drain so the channel never blocks the sender.
+        // The command relay (FLUX-062): DevTools clients mint `0x11`
+        // `DebugCommand` frames that the bridge routes into this task, which
+        // encodes them and writes one copy into every live host session's
+        // command sink. Each session's own task drains its sink into the
+        // host's `:7331` socket, so a debugger's Pause/Step/Resume reaches the
+        // device over the same wire its telemetry comes from (ADR-0039: "the
+        // debugger can control VM execution"). The v1 wire frame has no target
+        // field, so the relay is a fan-out to all connected hosts — every
+        // device obeys the same console.
+        let command_relay = tokio::spawn(async move {
+            while let Some(frame) = host_command_rx.recv().await {
+                // Encoding + `try_send` fan-out are synchronous, allocation-only
+                // steps (no socket I/O here — each session task owns its own
+                // write half), so they stay inline on the reactor.
+                let bytes = frame.to_bytes();
+                let reached = Arc::clone(&relay_shared).forward_command(bytes);
+                if reached == 0 {
+                    tracing::debug!("devtools command: no live host session; dropped");
+                }
             }
         });
         let devtools_task = tokio::spawn({
@@ -187,7 +253,7 @@ impl DevServer {
             http_addr,
             devtools_addr,
             root: config.root().to_path_buf(),
-            tasks: vec![accept_task, http_task, devtools_drain, devtools_task],
+            tasks: vec![accept_task, http_task, command_relay, devtools_task],
             watcher,
         })
     }
