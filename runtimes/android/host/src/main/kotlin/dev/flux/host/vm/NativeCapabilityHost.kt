@@ -49,7 +49,11 @@ public interface NativeCapabilityHost {
  */
 public class DevNativeCapabilityHost : NativeCapabilityHost {
     override fun handles(capId: UInt, methodId: UShort): Boolean =
-        capId in 6u..11u
+        capId in 6u..11u ||
+            // FLUX-048 WebView bridge ops: all three methods echo headlessly
+            // (load → signal 82, evaluate → the dispatched script,
+            // sendMessage → posted).
+            (capId == 12u && methodId >= 1u.toUShort() && methodId <= 3u.toUShort())
 
     override fun call(capId: UInt, methodId: UShort, args: FluxValue, signals: SignalStore): UInt {
         return when (capId) {
@@ -140,6 +144,36 @@ public class DevNativeCapabilityHost : NativeCapabilityHost {
                 1u.toUShort() -> {
                     val id = signals.allocateCell()
                     signals.write(id, RecordVal(emptyList()))
+                    id
+                }
+                else -> throw VmError(TYPE_MISMATCH, 0u)
+            }
+            12u -> when (methodId) {
+                // WebView.load (12,1) (FLUX-048): the headless dev host has no
+                // web content, so the echo keeps the historical signal-82
+                // contract: the requested `src` lands in signal 82 and the call
+                // resolves to that cell. The app shell navigates the real
+                // sandboxed WebView instead.
+                1u.toUShort() -> {
+                    val src = (args as? RecordVal)?.fields?.firstOrNull()?.value ?: NullVal
+                    signals.write(82u, src)
+                    82u
+                }
+                // WebView.evaluate (12,2) (FLUX-048): the headless dev host has
+                // no web-content process, so the deterministic echo surfaces the
+                // exact script that was dispatched as the result — JVM tests
+                // observe the round trip, the app shell performs the real JS run.
+                2u.toUShort() -> {
+                    val scriptId = firstStrId(args) ?: throw VmError(TYPE_MISMATCH, 0u)
+                    val id = signals.allocateCell()
+                    signals.write(id, StrVal(scriptId))
+                    id
+                }
+                // WebView.sendMessage (12,3): dev-safe echo — the message is
+                // "posted" (no live page to deliver to).
+                3u.toUShort() -> {
+                    val id = signals.allocateCell()
+                    signals.write(id, BoolVal(true))
                     id
                 }
                 else -> throw VmError(TYPE_MISMATCH, 0u)
