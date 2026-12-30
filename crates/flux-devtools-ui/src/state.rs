@@ -89,6 +89,11 @@ pub struct DevToolsState {
     /// host identities. When the cap is exceeded the oldest non-active
     /// session is evicted (see [`host::MAX_SESSIONS`]).
     pub session_order: RwLock<std::collections::VecDeque<HostKey>>,
+    /// Server-assigned connection id → session key (ADR-0062, FLUX-061).
+    /// Tagged telemetry routes through this map, so events land in the
+    /// session of the connection that emitted them instead of whichever
+    /// host announced most recently.
+    pub host_ids: RwLock<std::collections::BTreeMap<u32, HostKey>>,
     /// The host whose telemetry the `handle_telemetry` ingest path
     /// (`state::ingest`) currently routes to (the most recent `HostAnnounce` on
     /// this connection). `None` until a host announces, then the anonymous key.
@@ -136,6 +141,7 @@ impl DevToolsState {
             host: RwLock::new(None),
             sessions: RwLock::new(BTreeMap::new()),
             session_order: RwLock::new(std::collections::VecDeque::new()),
+            host_ids: RwLock::new(std::collections::BTreeMap::new()),
             active: RwLock::new(None),
             perf_records: RwLock::new(Vec::new()),
             perf_record_generation: RwLock::new(0),
