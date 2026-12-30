@@ -1,3 +1,5 @@
+use super::USER_CAP_BASE;
+
 /// The OS-level permission a capability method requires before `CALL_CAP`
 /// resolves on the host (LANE-I, FLUX-02X).
 ///
@@ -136,8 +138,9 @@ pub trait PermissionChecker: Send + Sync {
 /// This is the single source of truth the host consults before resolving a
 /// `CALL_CAP`: pass the `(cap_id, method_id)` from the wire, and gate the call
 /// on [`PermissionChecker::is_granted`] of the returned [`PermissionKind`].
-/// Unknown `(cap_id, method_id)` pairs return `None`, which the host treats as a
-/// denial (the capability is not part of the MLP manifest).
+/// Ids in the reserved user band (`[USER_CAP_BASE, USER_CAP_BASE + 0x1000)`,
+/// FLUX-046) gate on `NativeModule`; unknown pairs outside both bands return
+/// `None`, which the host treats as a denial (fail-closed).
 #[must_use]
 pub fn required_permission(cap_id: u32, method_id: u16) -> Option<PermissionKind> {
     match (cap_id, method_id) {
@@ -174,6 +177,16 @@ pub fn required_permission(cap_id: u32, method_id: u16) -> Option<PermissionKind
         // Persist: structured local persistence reuses the storage grant
         // (FLUX-047) — sandboxed app data, same OS gate as key-value Storage.
         (15, _) => Some(PermissionKind::Storage),
+        // User-capability band (FLUX-046): every id derived into
+        // `[USER_CAP_BASE, USER_CAP_BASE + 0x1000)` is a user-authored
+        // native-module wrapper, so it always gates on the explicit `.native`
+        // grant — the escape hatch never bypasses the gate, and a denied grant
+        // still settles Ready/Error with the typed error (ADR-0044).
+        (cap_id, _) if (USER_CAP_BASE..USER_CAP_BASE + 0x1000).contains(&cap_id) => {
+            Some(PermissionKind::NativeModule)
+        }
+        // Unknown ids outside both bands: ungated-by-table. Every host treats
+        // `None` as a denial (fail-closed) — the capability does not exist.
         _ => None,
     }
 }
