@@ -8,7 +8,11 @@ use crate::dispatch::FRAME_DISPATCH_REPORT;
 use crate::error::Diagnostic;
 use crate::server::Shared;
 
-pub(super) async fn handle_host_frame(bytes: &[u8], shared: &Arc<Shared>) -> Vec<Vec<u8>> {
+pub(super) async fn handle_host_frame(
+    bytes: &[u8],
+    shared: &Arc<Shared>,
+    host_id: &mut Option<u32>,
+) -> Vec<Vec<u8>> {
     // A host dispatch report is a separate frame type from `Hello`; route it
     // before the handshake check because a host may report dispatches at any
     // time after connecting.
@@ -23,17 +27,25 @@ pub(super) async fn handle_host_frame(bytes: &[u8], shared: &Arc<Shared>) -> Vec
             .await
             .into_iter()
             .collect(),
-        Some(flux_ir_serde::FRAME_HELLO) => handle_hello(bytes, shared).await.into_iter().collect(),
+        Some(flux_ir_serde::FRAME_HELLO) => {
+            let outcome = handle_hello(bytes, shared).await;
+            *host_id = outcome.host_id;
+            outcome.reply.into_iter().collect()
+        }
         // Host telemetry (spec §4.1): the iOS/Android host ships `Telemetry`
         // (`0x10`) frames over the same patch-channel WebSocket the Simulator
         // can reach (`:7331`), since the Simulator does not forward a separate
         // `:7333` device→server socket. Route them through the shared router so
-        // every connected DevTools app receives them.
+        // every connected DevTools app receives them, tagged with this
+        // connection's server-assigned id (ADR-0062 / FLUX-061).
         Some(flux_ir_serde::FRAME_TELEMETRY) => {
             match flux_ir_serde::TelemetryFrame::from_bytes(bytes) {
                 Some(frame) => {
                     for event in &frame.events {
-                        shared.devtools_router.lock().route_telemetry(event);
+                        shared
+                            .devtools_router
+                            .lock()
+                            .route_telemetry(event, *host_id);
                     }
                     Vec::new()
                 }
