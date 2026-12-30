@@ -104,6 +104,12 @@ public object PropsIndex {
     public val A11Y_ROLE: UShort = propIndexForName("role")
     public val A11Y_FOCUS_ORDER: UShort = propIndexForName("focusOrder")
 
+    // FLUX-048 WebView escape hatch (`WebHost` leaf): the `src` prop (URL or
+    // html) and the `onMessage` message-bridge callback. Resolved by name so
+    // the kit stays in lockstep with the dev server's FNV-1a prop indices.
+    public val WEBVIEW_SRC: UShort = propIndexForName("src")
+    public val WEBVIEW_ON_MESSAGE: UShort = propIndexForName("onMessage")
+
     // FLUX-040 form primitives (PRD-N family). Each carries a controlled
     // `value` signal + an `onChange` handler, the same contract `TextInput`
     // uses. Secondary props are resolved by name so the kit stays in lockstep
