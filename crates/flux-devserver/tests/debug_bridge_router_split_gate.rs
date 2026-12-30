@@ -103,7 +103,8 @@ fn routing_core_fans_out_and_forwards_through_the_real_seam() {
     let mut router = DevToolsRouter::new(SourceMap::default(), host_tx);
     let mut sub = router.subscribe_devtools();
 
-    let reached = router.route_telemetry(&TelemetryEvent::perf_record("{\"k\":1}".to_string()));
+    let reached =
+        router.route_telemetry(&TelemetryEvent::perf_record("{\"k\":1}".to_string()), None);
     assert_eq!(reached, 1, "the sole subscriber must be reached");
 
     let batch = router.replay_last();
