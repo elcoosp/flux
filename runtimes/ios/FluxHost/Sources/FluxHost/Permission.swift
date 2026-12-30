@@ -83,6 +83,12 @@ public func requiredPermission(capID: UInt32, methodID: UInt16) -> PermissionKin
     case 13: .nativeModule // NativeModule.invoke — explicit .native grant (FLUX-046)
     case 14: .network      // Http.get/post/... — audit C10: missing case hard-denied all Http
     case 15: .storage      // Persist.get/set — audit C10: missing case hard-denied all Persist
+    // User-capability band (FLUX-046): every id derived into
+    // [USER_CAP_BASE, USER_CAP_END) is a user-authored native-module wrapper,
+    // so it always gates on the explicit `.native` grant — the escape hatch
+    // never bypasses the gate (mirrors the Kotlin `requiredPermission` and the
+    // Rust `required_permission` user-band arms 1:1).
+    case let id where isUserCapabilityId(id): .nativeModule
     default: nil
     }
 }
