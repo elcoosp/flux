@@ -11,6 +11,7 @@ import dev.flux.host.shadow.ShadowTree
 import dev.flux.host.signal.SignalGraph
 import dev.flux.host.transport.FluxTransport
 import dev.flux.host.transport.OkHttpTransport
+import dev.flux.host.vm.CapabilityRegistry
 import dev.flux.host.vm.DevNativeCapabilityHost
 import dev.flux.host.vm.NativeCapabilityHost
 
@@ -51,6 +52,11 @@ public class FluxSession(
      * [DevNativeCapabilityHost] dev echoes are used (so unit tests need no
      * emulator). */
     private val nativeHost: NativeCapabilityHost = DevNativeCapabilityHost(),
+    /** The FLUX-046 native-module escape hatch: user-authored capability
+     * wrappers this build registers (e.g. [NotesModule] over the app's real
+     * `filesDir`). Their derived user-band ids are appended to the registry and
+     * advertised in the Hello handshake; `null` (tests) registers nothing. */
+    public val notesModule: dev.flux.host.vm.NotesModule? = null,
 ) : ViewModel() {
     /** The live signal graph (also the VM's [dev.flux.host.vm.SignalStore]). */
     public val signals: SignalGraph = SignalGraph()
@@ -67,12 +73,29 @@ public class FluxSession(
             it.propsStateFactory = { initial -> androidx.compose.runtime.mutableStateOf(initial) }
         }
 
-    /** The dev-mode frame transport. */
-    public val transport: FluxTransport = OkHttpTransport(wsUrl)
+    /** The dev-mode frame transport. The FLUX-046 user modules are advertised
+     * in the Hello handshake so the server's `is_satisfied` check accepts the
+     * user-declared capabilities this host can actually resolve. */
+    public val transport: FluxTransport =
+        OkHttpTransport(
+            wsUrl,
+            userModules = listOfNotNull(notesModule?.advertised()),
+        )
 
-    /** The executor that ties the above together. */
+    /** The executor that ties the above together. The FLUX-046 user modules'
+     * registry entries are appended after the dev table so their derived
+     * user-band `(capId, methodId)` keys resolve on this host. */
     public val executor: FluxExecutor =
-        FluxExecutor(shadowTree, signals, transport, nativeHost = nativeHost)
+        FluxExecutor(
+            shadowTree,
+            signals,
+            transport,
+            nativeHost = nativeHost,
+            capabilities =
+                CapabilityRegistry
+                    .makeDev(nativeHost = nativeHost)
+                    .withEntries(notesModule?.registryEntries() ?: emptyList()),
+        )
 
     /** Starts (or re-binds) the transport → executor frame feed. Idempotent. */
     public fun start() {
@@ -89,13 +112,15 @@ public class FluxSession(
         executor.dispose()
     }
 
-    /** Factory injecting the configured [wsUrl] and real [nativeHost] into [FluxSession]. */
+    /** Factory injecting the configured [wsUrl], real [nativeHost], and the
+     * FLUX-046 [notesModule] into [FluxSession]. */
     public class Factory(
         private val wsUrl: String,
         private val nativeHost: NativeCapabilityHost = DevNativeCapabilityHost(),
+        private val notesModule: dev.flux.host.vm.NotesModule? = null,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T =
-            FluxSession(wsUrl, nativeHost = nativeHost) as T
+            FluxSession(wsUrl, nativeHost = nativeHost, notesModule = notesModule) as T
     }
 }
