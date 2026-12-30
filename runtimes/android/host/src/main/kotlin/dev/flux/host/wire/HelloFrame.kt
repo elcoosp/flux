@@ -23,6 +23,10 @@ package dev.flux.host.wire
  *
  * @property platform host platform string, e.g. `"android"`.
  * @property device device model string, e.g. `"Pixel 5"`.
+ * @property userModules the FLUX-046 user-capability modules this build
+ *   registered (name, derived id, method features), appended after the
+ *   framework table so the server's `is_satisfied` check can match a
+ *   user-declared `capability Notes { ... }` against what the host resolves.
  * @property token optional pairing token; the server rejects the handshake
  *   unless it was started with the same `--token`. Pass `null` for an open
  *   localhost session.
@@ -32,6 +36,7 @@ public fun helloFrameBytes(
     platform: String,
     device: String,
     token: String? = null,
+    userModules: List<Triple<String, UInt, List<String>>> = emptyList(),
 ): ByteArray {
     val out = ArrayList<Byte>()
     // MAGIC "FLUX" little-endian (u32 = 0x465C5558): 0x58 0x55 0x5C 0x46.
@@ -44,7 +49,11 @@ public fun helloFrameBytes(
     writeStr(out, platform)
     writeStr(out, device)
     // cap_count (u16 LE) + capability triples (name, version u32, features).
-    val caps = advertisedCapabilities
+    // Framework caps come from the generated IDL table; user capabilities
+    // (FLUX-046 native-module wrappers registered by this build) are appended
+    // after them so the server's `is_satisfied` check sees every capability
+    // this host can actually resolve.
+    val caps = advertisedCapabilities + userModules
     out.add((caps.size and 0xFF).toByte())
     out.add(((caps.size ushr 8) and 0xFF).toByte())
     for ((name, version, features) in caps) {
