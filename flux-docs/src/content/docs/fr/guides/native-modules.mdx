@@ -1,0 +1,143 @@
+---
+title: Envelopper un SDK natif en capacité
+description: Déclarez une capacité utilisateur en .flux, enregistrez le wrapper hôte sur Android et iOS avec des identifiants dérivés déterministes, et gardez la porte de permissions en échec-fermé.
+type: how-to
+sidebar:
+  order: 12
+---
+
+import { Aside, Code } from '@astrojs/starlight/components';
+
+Les capacités du framework (`Camera`, `Storage`, `WebView`, …) forment une
+table validée à identifiants attribués à la main. Lorsque vous devez appeler un
+SDK natif qu'aucune capacité intégrée ne couvre, **l'échappatoire des modules
+natifs** permet à votre projet de déclarer sa propre capacité, d'enregistrer un
+wrapper sur les deux hôtes, et de garder chaque appel derrière la même porte de
+permissions que les capacités du framework. L'application de référence est
+[`examples/native-notes`](https://github.com/elcoosp/flux/tree/main/examples/native-notes)
+et le wrapper livré est le module `Notes` (`NotesModule.kt` /
+`NotesModule.swift`).
+
+## Déclarer la capacité en `.flux`
+
+Déclarez la capacité dans n'importe quel fichier du projet, avec les méthodes
+que votre wrapper implémente. Le nom ne doit **pas** entrer en collision avec
+une capacité du framework :
+
+```flux
+capability Notes {
+    fn add(note: String) -> Bool
+}
+```
+
+Le nom déclaré se lie dans l'environnement du projet, si bien que
+`Notes.add("sticky note")` passe la vérification de types et se réduit à un
+`CALL_CAP` dont le `(cap_id, method_id)` est dérivé des noms par le compilateur
+— voir la section suivante.
+
+## Comment les identifiants restent déterministes
+
+Les identifiants du framework sont les petites valeurs séquentielles `1..=15`
+du manifeste figé. Les identifiants d'une capacité utilisateur sont **dérivés
+de ses noms** avec FNV-1a, masqués dans la bande réservée `[0x1000, 0x2000)` :
+
+| Dérivation | Entrée | Valeur |
+| --- | --- | --- |
+| `deriveCapabilityId("Notes")` | nom de la capacité | `0x1B6A` |
+| `deriveMethodId("add")` | nom de la méthode | `0x1274` |
+
+Chaque couche calcule les mêmes octets : le lower du compilateur, l'hôte
+Kotlin (`UserCapabilities.kt`), l'hôte iOS (`UserCapabilityIds.swift`) et
+l'oracle Rust. Les trois couches épinglent les mêmes vecteurs de test — si
+l'une dérive, les trois échouent ensemble. N'attribuez jamais un identifiant
+utilisateur à la main ; dérivez-le.
+
+<Aside type="caution">
+Un identifiant de la bande utilisateur est gardé par la permission `.native`
+sur chaque hôte. Un refus produit l'erreur typée `CAPABILITY_DENIED` (bannière
+rouge) — l'échappatoire ne contourne jamais la porte.
+</Aside>
+
+## Enregistrer le wrapper sur Android
+
+Le wrapper effectue l'effet de bord réel. La référence livrée enveloppe le SDK
+fichier de la plateforme — un ajout à `flux-notes.jsonl` dans le `filesDir` de
+l'app (`NotesModule.kt`) ; la même forme enveloppe n'importe quel SDK :
+dériver les identifiants, implémenter les méthodes, exposer les entrées de
+registre et l'annonce Hello :
+
+```kotlin
+class NotesModule(private val dir: File) {
+    val capabilityId: UInt get() = deriveCapabilityId("Notes")
+    fun methodId(method: String): UShort = deriveMethodId(method)
+    fun add(noteId: UInt): Boolean { /* ajout java.io réel */ }
+    fun registryEntries(): List<Pair<CapabilityKey, CapabilityImpl>>
+    fun advertised(): Triple<String, UInt, List<String>>
+}
+```
+
+Enregistrez-le dans la session pour que le registre et la poignée de main le
+voient tous les deux :
+
+```kotlin
+FluxSession.Factory(
+    wsUrl,
+    nativeHost = AndroidNativeCapabilityHost(this),
+    notesModule = NotesModule(this.filesDir),
+)
+```
+
+`FluxSession` ajoute `notesModule.registryEntries()` au registre de capacités
+(`CapabilityRegistry.withEntries`) et passe `notesModule.advertised()` à
+`OkHttpTransport`, qui ajoute le triplet à la trame `Hello` — c'est ce qui
+permet au test `is_satisfied` du serveur de développement d'accepter la
+capacité déclarée.
+
+## Enregistrer le wrapper sur iOS
+
+Le wrapper de référence iOS est `NotesModule.swift` (un ajout à
+`flux-notes.jsonl` dans le répertoire Documents de l'app). Câblez-le dans
+`FluxAppMain.swift` :
+
+```swift
+let notes = NotesModule(
+    directory: FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+)
+let runtime = FluxExecutor(
+    graph: SignalGraph(),
+    registry: registry,
+    userModuleEntries: notes.registryEntries()
+)
+let transport = FluxWebSocketTransport(url: wsUrl, userModules: [notes.advertised()])
+```
+
+## La porte de permissions
+
+Chaque identifiant de la bande utilisateur exige la permission `.native`
+(`PermissionKind.nativeModule` sur les deux hôtes). Accordez-la via le système
+de permissions habituel de l'hôte — sur Android,
+`ContextCompat.checkSelfPermission` pour les modules que votre build
+autorise ; l'app shell détient l'autorisation, un patch `.flux` ne peut jamais
+en demander une. Un refus produit `CAPABILITY_DENIED` avant l'exécution du
+wrapper, et aucun effet de bord ne se produit.
+
+## Les arguments chaînes arrivent internés
+
+Les arguments de capacité voyagent sur le fil comme valeurs : une chaîne
+`.flux` arrive comme un `StringId` (l'identifiant de table interné, ADR-0028),
+pas comme du texte brut. Le wrapper de référence persiste donc
+`{"note_id": <id>}` — un enregistrement réel et déterministe de ce que l'appel
+a transporté. Résoudre l'identifiant en texte est le travail de la couche
+adaptateur (la table de chaînes de la trame y vit) ; un wrapper qui a besoin du
+texte le résout via la même table que les adaptateurs reçoivent à chaque trame.
+
+## Tester le chemin de bout en bout
+
+L'acceptation de la rangée est épinglée par des tests qui affirment l'effet de
+bord RÉEL sur les deux hôtes — écrire via le wrapper, puis relire le fichier
+via une instance fraîchement construite :
+
+- Kotlin : `UserCapabilityIdsTest` + `UserCapabilityNotesModuleTest` (dispatch
+  sous l'identifiant dérivé, refus typé, annonce Hello).
+- Swift : `UserCapabilityTests.swift` (mêmes vecteurs, mêmes contrats).
+- Oracle Rust : `crates/flux-vm-ref/tests/user_capability_dispatch.rs`.
