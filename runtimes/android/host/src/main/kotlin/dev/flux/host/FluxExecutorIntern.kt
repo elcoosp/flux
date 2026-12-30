@@ -90,6 +90,17 @@ private suspend fun FluxExecutor.suspendIntern(text: String): UInt? {
     }
 }
 
+/**
+ * Resolves an interned [id] back to its text via the live frame table — the
+ * inverse of the interning contract above (§3.8). The platform shells'
+ * capability bodies (e.g. the FLUX-048 WebView bridge) use it to recover the
+ * string a handler passed to a capability call, because `CALL_CAP` arguments
+ * carry ids, not text. An unbound id degrades to the resolver's decimal
+ * fallback (the `StringResolver` contract — the caller's degrade path, e.g. a
+ * webview loading garbage as html in the sandbox, stays bounded and visible).
+ */
+public fun FluxExecutor.resolveCapabilityArgText(id: UInt): String = stringResolver.resolve(id)
+
 /** Deterministic local fallback id (high half) used only when the server is unreachable. */
 private fun FluxExecutor.fallbackId(text: String): UInt {
     var h: UInt = 0x811c9dc5u
