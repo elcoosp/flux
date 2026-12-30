@@ -83,6 +83,9 @@ public fun FluxRoot(session: FluxSession) {
                 onTextChange = { handlerId, nodeId, value ->
                     executor.dispatch(dev.flux.ui.HandlerEvent(handlerId, nodeId, dev.flux.ui.FluxValue.Str(value)))
                 },
+                onWebMessage = { handlerId, nodeId, message ->
+                    executor.dispatch(dev.flux.ui.HandlerEvent(handlerId, nodeId, dev.flux.ui.FluxValue.Str(message)))
+                },
             )
             else -> Text("Flux — connecting…", modifier = Modifier.align(Alignment.Center))
         }
