@@ -11,18 +11,38 @@ use super::{DevToolsState, DeviceSession, HostInfo, HostKey};
 impl DevToolsState {
     /// Ingests one enriched telemetry event into the active host session.
     ///
-    /// The event is also mirrored into the legacy single-host timeline/live
-    /// fields so the original public API keeps working; true per-event
-    /// attribution across *simultaneously* streaming hosts requires the wire
-    /// protocol to tag each event with its source host (ADR-0039 extension) —
-    /// until then, events route to whatever host announced most recently.
+    /// Legacy (untagged) ingest path: events route to whatever host announced
+    /// most recently. Tagged frames (ADR-0062) route per connection via
+    /// [`DevToolsState::handle_telemetry_for`] instead.
     pub fn handle_telemetry(&self, event: EnrichedTelemetryEvent) {
         let key = self.active_host_key();
+        self.route_event_to_session(&key, event);
+    }
+
+    /// Ingests one enriched telemetry event into the session of the
+    /// server-tagged connection `host_id` (ADR-0062, FLUX-061) — the row's
+    /// "keyed by the `EnrichedTelemetryEvent` source" routing. An id the
+    /// client has no announce for yet still gets its own session, keyed by
+    /// the id alone, until the tagged announce resolves the identity.
+    pub fn handle_telemetry_for(&self, host_id: u32, event: EnrichedTelemetryEvent) {
+        let key = self
+            .host_ids
+            .read()
+            .get(&host_id)
+            .cloned()
+            .unwrap_or_else(|| HostKey::unknown_connection(host_id));
+        self.route_event_to_session(&key, event);
+    }
+
+    /// Routes one event into the session `key` (creating it on first sight)
+    /// and feeds the network/perf inspectors. The routing core shared by the
+    /// legacy active-key path and the ADR-0062 tagged path.
+    fn route_event_to_session(&self, key: &HostKey, event: EnrichedTelemetryEvent) {
         let evicted = {
             let mut sessions = self.sessions.write();
             let session = sessions
                 .entry(key.clone())
-                .or_insert_with(|| DeviceSession::new(anonymous_session_host(&key)));
+                .or_insert_with(|| DeviceSession::new(anonymous_session_host(key)));
             let cap = session.timeline.capacity();
             let before = session.timeline.len();
             session.handle_telemetry(&event);
@@ -34,9 +54,14 @@ impl DevToolsState {
             let mut scrub = self.scrub_index.write();
             *scrub = scrub.map(|i| i.saturating_sub(1));
         }
+        self.feed_inspectors(&event);
+    }
 
-        // Feed the network inspector (FLUX-060) from the HTTP capability telemetry.
-        match &event {
+    /// Feeds the network inspector (FLUX-060) and the perf-record store from
+    /// the HTTP capability telemetry. Shared by every ingest path: the
+    /// inspectors predate per-host sessions and render one merged view.
+    fn feed_inspectors(&self, event: &EnrichedTelemetryEvent) {
+        match event {
             EnrichedTelemetryEvent::NetworkRequest {
                 request_id,
                 method,
