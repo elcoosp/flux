@@ -24,12 +24,12 @@ fn register_only_after_successful_hello() {
         "run_session should be removed: handshake is now inline in serve_client"
     );
     assert!(
-        src.contains("let mut queue: BroadcastReceiver<Vec<u8>> = loop {"),
-        "queue should be initialized via loop expression"
+        src.contains("let (mut queue, mut commands): (") && src.contains(") = loop {"),
+        "queue should be initialized via loop expression (with the FLUX-062 command sink)"
     );
     assert!(
-        src.contains("break shared.register();"),
-        "register() should only be called after successful Hello"
+        src.contains("break (shared.register(), commands);"),
+        "register() (and the FLUX-062 command sink) should only be called after successful Hello"
     );
     assert!(
         !src.contains("queue = Some(shared.register());"),
