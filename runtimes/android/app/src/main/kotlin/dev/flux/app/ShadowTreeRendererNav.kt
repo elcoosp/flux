@@ -35,6 +35,7 @@ internal fun RenderRouter(
     onButtonClick: (UInt, UInt) -> Unit,
     routerVersion: Int,
     onTextChange: (UInt, UInt, String) -> Unit = { _, _, _ -> },
+    onWebMessage: (UInt, UInt, String) -> Unit = { _, _, _ -> },
     imageCache: ImageCache,
     assetBaseUrl: String = "http://localhost:7332/assets/",
 ) {
@@ -49,6 +50,7 @@ internal fun RenderRouter(
             onButtonClick,
             routerVersion,
             onTextChange,
+            onWebMessage,
             imageCache = imageCache,
             assetBaseUrl = assetBaseUrl,
         )
@@ -62,6 +64,7 @@ internal fun RenderContainer(
     onButtonClick: (UInt, UInt) -> Unit,
     routerVersion: Int,
     onTextChange: (UInt, UInt, String) -> Unit = { _, _, _ -> },
+    onWebMessage: (UInt, UInt, String) -> Unit = { _, _, _ -> },
     imageCache: ImageCache,
     assetBaseUrl: String = "http://localhost:7332/assets/",
 ) {
@@ -72,6 +75,7 @@ internal fun RenderContainer(
                 onButtonClick,
                 routerVersion,
                 onTextChange,
+                onWebMessage,
                 imageCache = imageCache,
                 assetBaseUrl = assetBaseUrl,
             )
@@ -86,6 +90,7 @@ internal fun RenderOverlayContainer(
     onButtonClick: (UInt, UInt) -> Unit,
     routerVersion: Int,
     onTextChange: (UInt, UInt, String) -> Unit = { _, _, _ -> },
+    onWebMessage: (UInt, UInt, String) -> Unit = { _, _, _ -> },
     imageCache: ImageCache,
     assetBaseUrl: String = "http://localhost:7332/assets/",
 ) {
@@ -96,6 +101,7 @@ internal fun RenderOverlayContainer(
                 onButtonClick,
                 routerVersion,
                 onTextChange,
+                onWebMessage,
                 imageCache = imageCache,
                 assetBaseUrl = assetBaseUrl,
             )
