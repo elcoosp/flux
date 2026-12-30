@@ -14,7 +14,12 @@
 # 3. The Rust `ci_ondevice` example loads every collected record and evaluates the
 #    §3.10 budget gate over the REAL measurements, exiting non-zero on regression.
 #
-# Usage: scripts/run-perf-harness.sh [--json OUT_FILE] [--outdir DIR]
+# Usage: scripts/run-perf-harness.sh [--json OUT_FILE] [--outdir DIR] [--require-ios-device]
+#
+# --require-ios-device: fail-closed device mode (FLUX-065). The collection must
+#   run against a PHYSICAL iOS device (the §3.10 budget is a physical-device
+#   target); no attached device is a hard failure, not a SKIP. The
+#   `ios-device-verdict` workflow drives this mode.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -22,10 +27,12 @@ cd "$ROOT"
 
 JSON_OUT=""
 OUTDIR="$(mktemp -d)/flux-perf"
+REQUIRE_IOS_DEVICE=false
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --json) JSON_OUT="$2"; shift 2 ;;
     --outdir) OUTDIR="$2"; shift 2 ;;
+    --require-ios-device) REQUIRE_IOS_DEVICE=true; shift ;;
     *) echo "unknown arg: $1" >&2; exit 2 ;;
   esac
 done
@@ -104,6 +111,63 @@ if [[ -n "${SIM_ID:-}" ]] && command -v xcodebuild >/dev/null 2>&1; then
   echo "  iOS xcodebuild run complete (records, if any, captured above: imperative + ADR-0048 declarative tier legs)"
 else
   echo "  SKIP: no booted iOS simulator in this environment (FLUX-066 needs a sim)"
+fi
+
+# ---- FLUX-065: physical-device ADR-0048 collection leg ----
+# The §3.10 budget (native view mutation < 3 ms) is a *physical-device* target
+# and both harness legs skip under targetEnvironment(simulator) by design, so
+# the ADR-0048 verdict can only be produced from a device run. Discovery order:
+#   1. $FLUX_IOS_DEVICE_ID explicit override,
+#   2. `xcrun devicectl list devices` (Xcode 15+),
+#   3. `xcrun xctrace list devices` (the == Devices == section; simulator
+#      UDIDs live under == Simulators ==, so a UUID-shaped match there can
+#      never be mistaken for a phone).
+# The destination is `platform=iOS,id=<udid>` (physical), never the Simulator
+# idiom. Optional signing: the device runner must be provisioned; when
+# $FLUX_IOS_DEVELOPMENT_TEAM is set it is threaded into xcodebuild with
+# -allowProvisioningUpdates.
+echo "== 2c/3 iOS host render-perf (physical device, ADR-0048 legs) =="
+DEVICE_ID=""
+if command -v xcrun >/dev/null 2>&1; then
+  if [[ -n "${FLUX_IOS_DEVICE_ID:-}" ]]; then
+    DEVICE_ID="$FLUX_IOS_DEVICE_ID"
+  else
+    # devicectl rows: Name Hostname Identifier State Model — match the state
+    # token near the row end and take the long hex identifier.
+    DEVICE_ID="$(xcrun devicectl list devices 2>/dev/null \
+      | grep -E '[0-9A-F]{8}-?[0-9A-F]{4}-?[0-9A-F]{8,20}\s+(connected|available)' \
+      | grep -oE '[0-9A-F]{8}-?[0-9A-F]{4}-?[0-9A-F]{8,20}' | head -1 || true)"
+    if [[ -z "$DEVICE_ID" ]]; then
+      # xctrace fallback: the physical-device section only.
+      DEVICE_ID="$(xcrun xctrace list devices 2>/dev/null \
+        | awk '/^== Devices ==/{f=1;next} /^== /{f=0} f' \
+        | grep -oE '\([0-9A-F]{8}-[0-9A-F]{8,20}\)' | tr -d '()' | head -1 || true)"
+    fi
+  fi
+fi
+
+if [[ -n "$DEVICE_ID" ]] && command -v xcodebuild >/dev/null 2>&1; then
+  echo "  device destination: platform=iOS,id=$DEVICE_ID"
+  SIGN_ARGS=()
+  if [[ -n "${FLUX_IOS_DEVELOPMENT_TEAM:-}" ]]; then
+    SIGN_ARGS=(DEVELOPMENT_TEAM="$FLUX_IOS_DEVELOPMENT_TEAM" -allowProvisioningUpdates)
+  fi
+  {
+    xcodebuild test -scheme FluxApp \
+      -destination "platform=iOS,id=$DEVICE_ID" \
+      "${SIGN_ARGS[@]}" \
+      -only-testing 'FluxAppTests/RenderPerfHarnessTests' \
+      -only-testing 'FluxAppTests/DeclarativeRenderPerfHarnessTests' 2>&1 || true
+  } | grep 'RENDER_PERF' >> "$RECORDS_FILE" || true
+  echo "  physical-device xcodebuild run complete (both ADR-0048 legs collected when the device ran them)"
+else
+  if [[ "$REQUIRE_IOS_DEVICE" == "true" ]]; then
+    # Fail-closed (FLUX-065): the device-verdict workflow's whole purpose is the
+    # device collection; a green run without numbers would be a lie.
+    echo "PERF RECORD MISSING: no physical iOS device attached (FLUX_IOS_DEVICE_ID='${FLUX_IOS_DEVICE_ID:-}'; devicectl/xctrace discovery empty)" >&2
+    exit 1
+  fi
+  echo "  SKIP: no physical iOS device in this environment (ADR-0048 legs need a device; see FLUX-065)"
 fi
 
 # ---- Gate the real measurements ----
