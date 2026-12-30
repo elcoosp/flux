@@ -317,12 +317,14 @@ async fn on_device_multi_device_two_sessions() {
 
     let ios = state
         .session_state(&HostKey {
+            id: None,
             platform: "ios".to_string(),
             device: "iPhone17,1".to_string(),
         })
         .expect("ios session");
     let android = state
         .session_state(&HostKey {
+            id: None,
             platform: "android".to_string(),
             device: "Pixel 8".to_string(),
         })
