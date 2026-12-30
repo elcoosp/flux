@@ -67,8 +67,19 @@ jobs:
 
       - name: i18n-drift parity check (required gate)
         # HARD step: exits 1 on any English page missing its es/fr counterpart.
-        # This is the enforceable gate promoted by FLUX-093.
+        # This is the enforceable gate promoted by FLUX-092.
         run: pnpm run check:i18n
+
+      - name: Docs coverage unit tests (FLUX-031/033 parity gate)
+        # Exercises missingCookbookPages / missingTroubleshootingSections /
+        # brokenLinks against drifted fixture trees.
+        run: pnpm run test:coverage
+
+      - name: Docs coverage check (required gate)
+        # HARD step (FLUX-031 Testing Decision): exits 1 when any stdlib
+        # primitive lacks its cookbook page, any FluxError variant lacks a
+        # troubleshooting section, or any relative docs link is broken.
+        run: pnpm run check:coverage
 
       - name: Build site (also runs check:i18n)
         # `build` chains `astro build && pnpm run check:i18n`, so the gate is
