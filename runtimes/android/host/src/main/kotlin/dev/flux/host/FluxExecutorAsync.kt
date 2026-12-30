@@ -30,7 +30,7 @@ public suspend fun FluxExecutor.dispatchAsync(
     payload: FluxValue = FluxValue.NullVal,
 ) {
     val closure = closureFor(handlerId) ?: return
-    var current =
+    val initial =
         if (closure.instructions.isNotEmpty()) {
             FluxBytecodeVM.runResumable(
                 closure.instructions,
@@ -50,13 +50,30 @@ public suspend fun FluxExecutor.dispatchAsync(
                 permissions,
             )
         }
+    driveDebugAware(handlerId, initial)
+}
+
+/**
+ * The resumable dispatch loop shared by [dispatchAsync] and the DevTools
+ * debug-resume path (FLUX-062). Settles every `AWAIT` in turn until `HALT`;
+ * a debug suspension ([SuspendState.debug]) is NOT an await — it parks the
+ * continuation under [DebugControl] and returns, so `Resume` (or a
+ * one-instruction `Step`) re-enters it from the parked state.
+ *
+ * Must be called inside a coroutine on the reactive dispatcher.
+ */
+internal suspend fun FluxExecutor.driveDebugAware(
+    handlerId: UInt,
+    current: RunResult,
+) {
+    var step = current
     // Settle every `AWAIT` in turn; the loop terminates at `HALT`. Binding `step`
     // (immutable) inside the `when` keeps the smart-cast valid despite reassigning
-    // `current` (Kotlin cannot smart-cast a `var` that is written in a branch).
+    // `step` (Kotlin cannot smart-cast a `var` that is written in a branch).
     while (true) {
-        when (val step = current) {
+        when (val run = step) {
             is RunResult.Halt -> {
-                reconcile(step.outcome)
+                reconcile(run.outcome)
                 return
             }
             is RunResult.Fault -> {
@@ -65,44 +82,59 @@ public suspend fun FluxExecutor.dispatchAsync(
                 // do not reconcile the shadow tree on a faulted handler.
                 return
             }
-            is RunResult.Suspended -> {
-                // Unified sync/async bridge (ADR-0045): `futureReg` holds the register
-                // containing the result-cell signal id returned by CALL_CAP. If the cell
-                // is `Ready` (sync cap) its value is already settled; if `Pending` (async
-                // cap) the executor resolves the real future through `asyncResolver`,
-                // settles the cell, then resumes. `Error` cells resolve to `null`.
-                val cellId =
-                    when (val r = step.state.registers[step.state.futureReg]) {
-                        is FluxValue.IntVal -> r.value.toUInt()
-                        else ->
-                            throw dev.flux.host.vm
-                                .VmError(VmErrorKind.TYPE_MISMATCH, step.state.resumeIndex.toUInt())
+            is RunResult.Suspended ->
+                when {
+                    // DevTools pause/step/breakpoint boundary (FLUX-062): park it
+                    // locally — no future to resolve, no AwaitSuspend frame.
+                    run.state.debug -> {
+                        parkDebugContinuation(handlerId, run.state)
+                        return
                     }
-                val resolved =
-                    when (signals.cellState(cellId)) {
-                        CellState.Ready -> signals.read(cellId) ?: FluxValue.NullVal
-                        CellState.Pending -> {
-                            val settled =
-                                try {
-                                    asyncResolver.resolve(step.state.registers[step.state.futureReg])
-                                } catch (e: Exception) {
-                                    FluxValue.NullVal
-                                }
-                            signals.resolveCell(cellId, settled)
-                            settled
-                        }
-                        CellState.Error -> FluxValue.NullVal
-                    }
-                current =
-                    FluxBytecodeVM.resume(
-                        step.state,
-                        signals,
-                        resolved,
-                        stringResolver,
-                        capabilities,
-                        permissions,
-                    )
-            }
+                    // Unified sync/async bridge (ADR-0045): resolve the result cell
+                    // and re-enter the continuation.
+                    else -> step = settleAwait(run.state)
+                }
         }
     }
+}
+
+/**
+ * Settles the result cell an `AWAIT` parked on and re-enters the continuation:
+ * `futureReg` holds the register containing the result-cell signal id returned
+ * by CALL_CAP. If the cell is `Ready` (sync cap) its value is already settled;
+ * if `Pending` (async cap) the executor resolves the real future through
+ * [asyncResolver], settles the cell, then resumes. `Error` cells resolve to
+ * `null` (ADR-0045).
+ */
+internal suspend fun FluxExecutor.settleAwait(state: FluxBytecodeVM.SuspendState): RunResult {
+    val cellId =
+        when (val r = state.registers[state.futureReg]) {
+            is FluxValue.IntVal -> r.value.toUInt()
+            else ->
+                throw dev.flux.host.vm
+                    .VmError(VmErrorKind.TYPE_MISMATCH, state.resumeIndex.toUInt())
+        }
+    val resolved =
+        when (signals.cellState(cellId)) {
+            CellState.Ready -> signals.read(cellId) ?: FluxValue.NullVal
+            CellState.Pending -> {
+                val settled =
+                    try {
+                        asyncResolver.resolve(state.registers[state.futureReg])
+                    } catch (e: Exception) {
+                        FluxValue.NullVal
+                    }
+                signals.resolveCell(cellId, settled)
+                settled
+            }
+            CellState.Error -> FluxValue.NullVal
+        }
+    return FluxBytecodeVM.resume(
+        state,
+        signals,
+        resolved,
+        stringResolver,
+        capabilities,
+        permissions,
+    )
 }
