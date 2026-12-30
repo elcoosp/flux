@@ -15,12 +15,81 @@
 use std::time::Duration;
 
 use flux_ir_serde::{
-    EnrichedTelemetryEvent, EnrichedTelemetryFrame, HostAnnounceFrame, TelemetryEvent,
+    DebugCommand, DebugCommandFrame, EnrichedTelemetryEvent, EnrichedTelemetryFrame,
+    HostAnnounceFrame, TelemetryEvent,
 };
 use flux_syntax::{EffectId, NodeId, SignalId, Value};
 use futures_util::{SinkExt, StreamExt};
 use tokio::net::TcpListener;
 use tokio_tungstenite::tungstenite::Message;
+
+/// The emulator's VM-execution gate (FLUX-062): the `0x11` commands a DevTools
+/// client sends drive the synthetic stream exactly like the device hosts drive
+/// their real VM — `Pause` stops instruction telemetry, `Step` emits exactly
+/// one more instruction ("execute exactly one VM instruction, then pause"),
+/// `Resume` restarts, and `RequestSnapshot` re-emits the current state through
+/// the existing telemetry path (ADR-0042's base-state source).
+struct EmulatorVm {
+    paused: bool,
+    /// One instruction owed by a `Step` (consumed by the next tick).
+    step_once: bool,
+    /// Armed breakpoint: the stream re-pauses when the offset is hit.
+    breakpoint: Option<u32>,
+}
+
+impl EmulatorVm {
+    fn new() -> Self {
+        Self {
+            paused: false,
+            step_once: false,
+            breakpoint: None,
+        }
+    }
+
+    /// Applies a decoded command, returning a human-readable receipt.
+    fn apply(&mut self, command: &DebugCommand) -> String {
+        match command {
+            DebugCommand::Pause => {
+                self.paused = true;
+                "paused".to_string()
+            }
+            DebugCommand::Resume => {
+                self.paused = false;
+                self.step_once = false;
+                "resumed".to_string()
+            }
+            DebugCommand::Step => {
+                self.paused = false;
+                self.step_once = true;
+                "stepping one instruction".to_string()
+            }
+            DebugCommand::SetBreakpoint { bytecode_offset } => {
+                self.breakpoint = Some(*bytecode_offset);
+                format!("breakpoint at {bytecode_offset}")
+            }
+            DebugCommand::ClearBreakpoint { bytecode_offset } => {
+                if self.breakpoint == Some(*bytecode_offset) {
+                    self.breakpoint = None;
+                }
+                format!("cleared breakpoint at {bytecode_offset}")
+            }
+            DebugCommand::RequestSnapshot => "snapshot requested".to_string(),
+            // The command union is `#[non_exhaustive]`: a newer DevTools may
+            // send a tag this emulator predates, which is a no-op, not an error.
+            &_ => "unhandled command (newer DevTools?)".to_string(),
+        }
+    }
+
+    /// Whether the stream may emit its next instruction this tick.
+    fn may_emit(&mut self) -> bool {
+        if self.step_once {
+            self.step_once = false;
+            self.paused = true;
+            return true;
+        }
+        !self.paused
+    }
+}
 
 fn enriched_frame(events: Vec<EnrichedTelemetryEvent>) -> Vec<u8> {
     EnrichedTelemetryFrame {
@@ -128,38 +197,76 @@ async fn main() {
         let ws = tokio_tungstenite::accept_async(sock)
             .await
             .expect("accept ws");
-        let (mut w, mut r) = ws.split();
+        if serve_session(ws).await.is_err() {
+            break;
+        }
+        eprintln!("host-emulator: client disconnected; awaiting next");
+    }
+}
 
-        // Host identity + component tree on connect.
-        w.send(Message::Binary(announce().into()))
-            .await
-            .expect("announce");
-        w.send(Message::Binary(enriched_frame(mount_tree()).into()))
-            .await
-            .expect("mount tree");
+/// Drives one DevTools session: host identity + tree on connect, then a live
+/// signal/VM timeline gated by the debugger's `0x11` commands (FLUX-062) so
+/// the VM inspector + timeline + signal graph panes update continuously — and
+/// Pause/Step/Resume actually control the stream — until the client leaves.
+async fn serve_session(
+    ws: tokio_tungstenite::WebSocketStream<tokio::net::TcpStream>,
+) -> Result<(), tokio_tungstenite::tungstenite::Error> {
+    let (mut w, mut r) = ws.split();
 
-        // Stream a live signal/VM timeline so the VM inspector + timeline + signal
-        // graph panes update continuously (and time-travel has a scrubbable history).
-        let mut offset: u32 = 24;
-        let mut count: i64 = 0;
-        loop {
-            tokio::select! {
-                _ = tokio::time::sleep(Duration::from_millis(250)) => {
-                    count = count.wrapping_add(1);
-                    offset = offset.wrapping_add(4);
-                    if w.send(Message::Binary(
-                        enriched_frame(live_events(count, offset)).into(),
-                    ))
-                    .await
-                    .is_err()
-                    {
-                        break;
+    // Host identity + component tree on connect.
+    w.send(Message::Binary(announce().into())).await?;
+    w.send(Message::Binary(enriched_frame(mount_tree()).into()))
+        .await?;
+
+    let mut vm = EmulatorVm::new();
+    let mut offset: u32 = 24;
+    let mut count: i64 = 0;
+    let mut tick = tokio::time::interval(Duration::from_millis(250));
+    loop {
+        tokio::select! {
+            _ = tick.tick() => {
+                // An armed breakpoint re-pauses the stream when the synthetic
+                // VM reaches the offset (the device hosts re-enter their gate).
+                if let Some(bp) = vm.breakpoint {
+                    if offset.wrapping_add(4) >= bp {
+                        vm.paused = true;
+                        vm.breakpoint = None;
+                        eprintln!("host-emulator: breakpoint hit at {bp}; paused");
                     }
                 }
-                msg = r.next() => {
-                    if matches!(msg, None | Some(Ok(Message::Close(_)))) {
-                        break;
+                if !vm.may_emit() {
+                    continue;
+                }
+                count = count.wrapping_add(1);
+                offset = offset.wrapping_add(4);
+                if w.send(Message::Binary(
+                    enriched_frame(live_events(count, offset)).into(),
+                ))
+                .await
+                .is_err()
+                {
+                    return Ok(());
+                }
+            }
+            msg = r.next() => {
+                match msg {
+                    None | Some(Ok(Message::Close(_))) => return Ok(()),
+                    Some(Ok(Message::Binary(bytes))) => {
+                        if let Some(frame) = DebugCommandFrame::from_bytes(&bytes) {
+                            if frame.command == DebugCommand::RequestSnapshot {
+                                // ADR-0042 base state through the telemetry path.
+                                w.send(Message::Binary(enriched_frame(mount_tree()).into()))
+                                    .await?;
+                            }
+                            let receipt = vm.apply(&frame.command);
+                            eprintln!(
+                                "host-emulator: command {} {:?} -> {}",
+                                frame.command_id, frame.command, receipt
+                            );
+                        }
                     }
+                    Some(Ok(_)) => {}
+                    Some(Err(e)) => return Err(e),
                 }
             }
         }
