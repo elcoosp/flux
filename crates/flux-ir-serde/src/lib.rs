@@ -42,8 +42,9 @@ pub use frame::{
 pub use resume::{AwaitSuspendFrame, FRAME_AWAIT_SUSPEND, FRAME_RESUME, ResumeFrame};
 pub use telemetry::{
     DebugCommand, DebugCommandFrame, EnrichedTelemetryEvent, EnrichedTelemetryFrame,
-    FRAME_DEBUG_COMMAND, FRAME_TELEMETRY, HostAnnounceFrame, Rect, Registers, TelemetryEvent,
-    TelemetryFrame, enrich_telemetry, enrich_with_span,
+    FRAME_DEBUG_COMMAND, FRAME_HOST_ANNOUNCE_TAGGED, FRAME_TAGGED_TELEMETRY, FRAME_TELEMETRY,
+    HostAnnounceFrame, Rect, Registers, TaggedHostAnnounceFrame, TaggedTelemetryFrame,
+    TelemetryEvent, TelemetryFrame, UNTAGGED_HOST_ID, enrich_telemetry, enrich_with_span,
 };
 pub use wire::NodeSignalMeta;
 pub use wire::{
