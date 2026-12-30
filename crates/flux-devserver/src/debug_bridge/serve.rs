@@ -6,7 +6,9 @@
 //! clients on [`DEFAULT_DEVTOOLS_PORT`], replaying the snapshot-on-connect
 //! state, and forwarding inbound frames into the router.
 
-use flux_ir_serde::{DebugCommandFrame, EnrichedTelemetryFrame, PROTOCOL_VERSION};
+use flux_ir_serde::{
+    DebugCommandFrame, PROTOCOL_VERSION, TaggedHostAnnounceFrame, TaggedTelemetryFrame,
+};
 use futures_util::{SinkExt, StreamExt};
 use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 
@@ -74,17 +76,19 @@ pub async fn serve_devtools(
             // outbound stream. Dropped connections are pruned by route_telemetry.
             let sub_rx = router.lock().subscribe_devtools();
             let host_rx = router.lock().subscribe_host_announce();
-            // Replay the most recent telemetry batch so a freshly-connected
-            // DevTools shows the current tree immediately (snapshot-on-connect,
-            // FLUX-039), and the cached host identity so it learns which device
-            // is streaming even when it subscribed after the host announced.
+            // Replay every cached host identity so a freshly-connected DevTools
+            // learns which devices are streaming even when they announced
+            // before it subscribed (FLUX-039, per-id map per ADR-0062), and the
+            // most recent telemetry batch so it shows the current tree
+            // immediately — every replayed frame tagged with its origin.
             let mut replay: Vec<Vec<u8>> = Vec::new();
-            if let Some(announce) = router.lock().last_announce().cloned() {
+            for announce in router.lock().replay_announces() {
                 replay.push(announce.to_bytes());
             }
-            for event in router.lock().replay_last() {
-                let frame = EnrichedTelemetryFrame {
+            for (host_id, event) in router.lock().replay_last() {
+                let frame = TaggedTelemetryFrame {
                     version: PROTOCOL_VERSION,
+                    host_id,
                     event_count: 1,
                     events: vec![event],
                 };
@@ -96,18 +100,19 @@ pub async fn serve_devtools(
     }
 }
 
-/// Outbound: enriched telemetry events AND host-identity frames share a
-/// single sink (a `SplitSink` is not `Clone`, so we `select!` over both
-/// receivers in one task that owns `writer`). First drains the
+/// Outbound: tagged enriched telemetry events AND tagged host-identity frames
+/// share a single sink (a `SplitSink` is not `Clone`, so we `select!` over
+/// both receivers in one task that owns `writer`). First drains the
 /// snapshot-on-connect `replay` batch, then streams live frames until either
-/// receiver closes or the client disconnects.
+/// receiver closes or the client disconnects. Every frame carries its
+/// originating host id (ADR-0062).
 fn spawn_outbound<S>(
     mut writer: futures_util::stream::SplitSink<
         tokio_tungstenite::WebSocketStream<S>,
         tokio_tungstenite::tungstenite::Message,
     >,
-    mut sub_rx: tokio::sync::mpsc::Receiver<flux_ir_serde::EnrichedTelemetryEvent>,
-    mut host_rx: tokio::sync::mpsc::Receiver<flux_ir_serde::HostAnnounceFrame>,
+    mut sub_rx: tokio::sync::mpsc::Receiver<(u32, flux_ir_serde::EnrichedTelemetryEvent)>,
+    mut host_rx: tokio::sync::mpsc::Receiver<TaggedHostAnnounceFrame>,
     replay: Vec<Vec<u8>>,
 ) where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
@@ -127,9 +132,10 @@ fn spawn_outbound<S>(
         loop {
             tokio::select! {
                 event = sub_rx.recv() => {
-                    let Some(event) = event else { break };
-                    let frame = EnrichedTelemetryFrame {
+                    let Some((host_id, event)) = event else { break };
+                    let frame = TaggedTelemetryFrame {
                         version: PROTOCOL_VERSION,
+                        host_id,
                         event_count: 1,
                         events: vec![event],
                     };
