@@ -16,7 +16,8 @@ import java.io.ByteArrayOutputStream
  * seam test.
  */
 
-private const val FRAME_DEBUG_COMMAND: UByte = 0x11u
+// FRAME_DEBUG_COMMAND (0x11) lives in `Telemetry.kt` next to the command model
+// it names — the decoder sibling (`FrameDeserializerDebug`) reads the same constant.
 
 /** Encodes a raw `UInt` little-endian into [out] (Appendix D §D.5 integer rule). */
 private fun writeUIntLE0(
