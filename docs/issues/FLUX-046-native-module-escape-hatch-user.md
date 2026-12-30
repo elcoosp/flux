@@ -1,6 +1,11 @@
 ---
 id: FLUX-046
-status: done
+status: done   # verified 2026-12-30 (re-opened + re-closed): the framework NativeModule body + gate
+               # were real, but the USER story was dead at the type checker (declared capability
+               # names were unbound), the lowering fell back to blake3 ids no host could precompute,
+               # derive_capability_id had zero non-test callers, the registration guide was deleted
+               # (6cc81cdb), both hosts' bodies only recorded into signal 83, and no wrapper/example
+               # existed. All nouns landed 2026-12-30 — see the Unreleased CHANGELOG entry.
 lane: LANE-C
 phase: "Phase 6"
 blocked_by:
