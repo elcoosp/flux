@@ -44,8 +44,13 @@ public object FluxBytecodeVM {
         /**
          * The register holding the awaited future handle at suspension. The executor
          * reads [registers][futureReg] to obtain the future to resolve (ADR-0044).
+         * A DevTools pause/step/breakpoint suspension ([debug] = `true`, FLUX-062)
+         * has no future; it carries [AWAIT_NO_FUTURE_REG] and is parked by the
+         * executor instead of settled through the async bridge.
          */
         val futureReg: Int,
+        /** `true` = a DevTools pause/step/breakpoint boundary (FLUX-062), not an `AWAIT`. */
+        val debug: Boolean = false,
     )
 
     /** The result of a resumable handler dispatch (ADR-0044). */
