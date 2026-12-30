@@ -81,7 +81,10 @@ public final class IOSNativeCapabilityHost: NativeCapabilityHost {
              (8, 1), (8, 2),
              (9, 1), (9, 2), (9, 3),
              (10, 1),
-             (11, 1), (11, 2), (11, 3):
+             (11, 1), (11, 2), (11, 3),
+             // FLUX-048: the WebView bridge's request-style ops (`evaluate`
+             // settles through the executor's async resolver instead).
+             (12, 1), (12, 3):
             return true
         default:
             return false
@@ -105,6 +108,7 @@ public final class IOSNativeCapabilityHost: NativeCapabilityHost {
         case (11, 1): signals.write(id, sensorsAccelerometer())     // Sensors.accelerometer
         case (11, 2): signals.write(id, sensorsMagnetometer())      // Sensors.magnetometer
         case (11, 3): signals.write(id, sensorsGyroscope())         // Sensors.gyroscope
+        case (12, 1), (12, 3): try webCall(methodId, argument, &signals, id) // WebView bridge (FLUX-048)
         default:
             throw VmError.capabilityDenied(offset: 0)
         }
