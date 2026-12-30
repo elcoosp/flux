@@ -1,6 +1,6 @@
 //! Debug-bridge unit tests, moved verbatim from the monolith (FLUX-088).
 
-use flux_ir_serde::{EnrichedTelemetryFrame, HostAnnounceFrame, TelemetryEvent};
+use flux_ir_serde::{TaggedHostAnnounceFrame, TaggedTelemetryFrame, TelemetryEvent};
 use futures_util::StreamExt;
 use tokio::sync::mpsc;
 
@@ -31,9 +31,10 @@ fn router_broadcasts_to_subscribers() {
     let (host_tx, _host_rx) = mpsc::channel(1024);
     let mut router = DevToolsRouter::new(SourceMap::default(), host_tx);
     let mut rx = router.subscribe_devtools();
-    assert_eq!(router.route_telemetry(&sample_event()), 1);
-    // The subscriber received the enriched event.
-    let got = rx.try_recv().expect("event should be delivered");
+    assert_eq!(router.route_telemetry(&sample_event(), Some(5)), 1);
+    // The subscriber received the enriched event, tagged with its host id.
+    let (host_id, got) = rx.try_recv().expect("event should be delivered");
+    assert_eq!(host_id, 5, "the originating host id travels with the event");
     match got {
         EnrichedTelemetryEvent::VmStep {
             bytecode_offset, ..
@@ -43,12 +44,25 @@ fn router_broadcasts_to_subscribers() {
 }
 
 #[test]
+fn router_tags_untagged_telemetry_with_the_no_identity_id() {
+    // Server-originated events (e.g. perf records from the watcher) arrive
+    // with no host identity; ADR-0062 stamps them `0` so the client can
+    // route them to its active session like the legacy path.
+    let (host_tx, _host_rx) = mpsc::channel(1024);
+    let mut router = DevToolsRouter::new(SourceMap::default(), host_tx);
+    let mut rx = router.subscribe_devtools();
+    assert_eq!(router.route_telemetry(&sample_event(), None), 1);
+    let (host_id, _) = rx.try_recv().expect("event should be delivered");
+    assert_eq!(host_id, flux_ir_serde::UNTAGGED_HOST_ID);
+}
+
+#[test]
 fn router_drops_disconnected_clients() {
     let (host_tx, _host_rx) = mpsc::channel(1024);
     let mut router = DevToolsRouter::new(SourceMap::default(), host_tx);
     let _rx = router.subscribe_devtools();
     drop(_rx); // simulate disconnect
-    assert_eq!(router.route_telemetry(&sample_event()), 0);
+    assert_eq!(router.route_telemetry(&sample_event(), None), 0);
 }
 
 #[test]
@@ -61,10 +75,11 @@ fn router_broadcasts_perf_record_to_subscribers() {
     let mut rx = router.subscribe_devtools();
     let json = "{\"scenario\":\"loopback-e2e\",\"kind\":\"save-to-photon\",\"tree_size\":50,\"samples\":[{\"latency\":42.0}]}";
     assert_eq!(
-        router.route_telemetry(&TelemetryEvent::perf_record(json)),
+        router.route_telemetry(&TelemetryEvent::perf_record(json), None),
         1
     );
-    let got = rx.try_recv().expect("perf record delivered");
+    let (host_id, got) = rx.try_recv().expect("perf record delivered");
+    assert_eq!(host_id, flux_ir_serde::UNTAGGED_HOST_ID);
     match got {
         EnrichedTelemetryEvent::PerfRecord { json: delivered } => {
             assert_eq!(delivered, json);
@@ -125,9 +140,10 @@ async fn host_telemetry_reaches_devtools_client() {
     let (mut devtools_ws, _) = connect_async(devtools_req).await.unwrap();
 
     // Simulate the patch channel's action on receiving host telemetry:
-    // `serve_client` calls `router.route_telemetry(&event)` for each event
-    // in the inbound frame. That's the exact call we make here.
-    let _ = test_router.lock().route_telemetry(&sample_event());
+    // `serve_client` calls `router.route_telemetry(&event, host_id)` for each
+    // event in the inbound frame. That's the exact call we make here (id 7 =
+    // the simulated host connection's ADR-0062 tag).
+    let _ = test_router.lock().route_telemetry(&sample_event(), Some(7));
 
     // DevTools client: receives the enriched frame (broadcast by the
     // router to every subscribed client).
@@ -141,8 +157,11 @@ async fn host_telemetry_reaches_devtools_client() {
         tokio_tungstenite::tungstenite::Message::Binary(b) => b,
         other => panic!("expected binary telemetry frame, got {other:?}"),
     };
-    let enriched = EnrichedTelemetryFrame::from_bytes(&bytes).expect("decodes enriched frame");
-    assert_eq!(enriched.event_count, 1);
+    let enriched = TaggedTelemetryFrame::from_bytes(&bytes).expect("decodes tagged frame");
+    assert_eq!(
+        enriched.host_id, 7,
+        "the frame carries its origin (ADR-0062)"
+    );
     assert_eq!(enriched.events.len(), 1);
     match &enriched.events[0] {
         EnrichedTelemetryEvent::VmStep {
@@ -173,9 +192,10 @@ async fn host_announce_replayed_to_late_devtools_client() {
     });
     tokio::time::sleep(std::time::Duration::from_millis(100)).await;
 
-    // Host announces BEFORE any DevTools client connects.
-    let announce = HostAnnounceFrame {
+    // Host announces BEFORE any DevTools client connects (id 5, ADR-0062).
+    let announce = TaggedHostAnnounceFrame {
         version: PROTOCOL_VERSION,
+        host_id: 5,
         platform: "ios".into(),
         device: "iPhone17,1".into(),
         capabilities: vec![],
@@ -191,7 +211,8 @@ async fn host_announce_replayed_to_late_devtools_client() {
         Message::Binary(b) => b,
         _ => panic!("expected binary announce frame"),
     };
-    let got = HostAnnounceFrame::from_bytes(&bytes).expect("decodes host announce");
+    let got = TaggedHostAnnounceFrame::from_bytes(&bytes).expect("decodes host announce");
+    assert_eq!(got.host_id, 5);
     assert_eq!(got.platform, "ios");
     assert_eq!(got.device, "iPhone17,1");
 }
