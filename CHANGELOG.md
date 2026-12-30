@@ -8,6 +8,53 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### WebView escape hatch wired end-to-end: `WebHost` + message bridge → real sandboxed webview on both hosts (FLUX-048) — `[verified]`
+- **The row's remaining nouns, landed as working code.** The prior `done`
+  claim covered the iOS half (`WebHostView` → real sandboxed `WKWebView`, dev
+  registry + release codegen maps) and the `load` (12,1) recording bodies —
+  but the message bridge was dead at every layer (proven-undone:
+  `evaluate` (12,2) / `sendMessage` (12,3) were declared in the IDL and both
+  hosts' Hello op tables yet implemented by nothing, the `WebHost` compo had
+  no bridge callback prop, the type checker did not even bind the `WebHost`
+  component or the `WebView` capability name, and the Android app shell never
+  mounted an `android.webkit.WebView` — zero `android.webkit` imports
+  anywhere; the adapter kit only recorded props onto a plain node).
+  - **Language surface:** `WebHost` is bound in the checker prelude (its
+    compo table split into `crates/flux-types/src/prelude/components.rs` —
+    which also re-arms the FLUX-087 file cap on the over-limit `prelude.rs`),
+    the `WebView` capability name binds beside `Camera`, and
+    `stdlib/web.flux` carries the row's `src` + `onMessage` contract.
+  - **Parity:** `native_kit_parity` gains the `WebHost(src + onMessage)`
+    fixture — dev/Swift/Kotlin trees must stay equivalent
+    (`crates/flux-parity/tests/native_kit_parity.rs`), and
+    `crates/flux-devserver/tests/webhost_bridge_end_to_end.rs` compiles the
+    bridge project + the shipped `examples/web-viewer` through the real
+    pipeline.
+  - **Android:** the renderer's `webhost` branch mounts a sandboxed
+    `android.webkit.WebView` through the platform's own `AndroidView`
+    wrapper (§0.2), registers it in `WebHostViews`, and the
+    `AndroidNativeCapabilityHost` performs the real `load` / `evaluate` /
+    `sendMessage` bodies; the page posts host-bound messages through
+    `window.fluxHost.postMessage` (`@JavascriptInterface`) and the renderer
+    dispatches the node's `onMessage` handler (JVM-tested:
+    `WebHostBridgeTest` in `:app`; `WebHostBridgeTest` in `:host` pins the
+    registry routing + the headless echo contract).
+  - **iOS:** `WebHostView` installs the `fluxHost` `WKScriptMessageHandler`
+    and dispatches `onMessage` with the payload (injected-bridge tested in
+    `WebHostViewTests`); the `IOSNativeCapabilityHost` performs the real
+    `load` / `sendMessage` bodies; `evaluate` settles through the executor's
+    `WebHostAsyncResolver` (the `Http` ADR-0045 pattern — stash + live-table
+    resolver), and `Flux048WebHostBridgeTests` pins the dev echoes
+    (`FluxHostTests`, CI-run via `ios-check.yml`).
+  - **Registry shape (all three layers):** every `WebView` op routes through
+    the injectable `NativeCapabilityHost` seam exactly like the FLUX-045
+    concrete capabilities — the Kotlin `devRegistryEntries` / the Swift
+    `concreteCapabilityEntries` delegate, the default dev hosts echo
+    deterministically (the load echo keeps the signal-82 contract), and the
+    app shells perform the real sandboxed calls. `evaluate` on iOS is
+    genuinely async (Pending cell → resolver) since the JS result only
+    exists after WebKit runs the script.
+
 ### Native-module escape hatch wired end-to-end: user-declared capability → derived user-band ids → real wrapper on both hosts (FLUX-046) — `[verified]`
 - **The row's user-facing nouns, landed as working code.** The prior `done`
   claim covered the framework `NativeModule` (13,1) recording body and the
