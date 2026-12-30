@@ -7,6 +7,7 @@ import dev.flux.host.FluxExecutor
 import dev.flux.host.ReactiveDispatcher
 import dev.flux.host.media.ImageCache
 import dev.flux.host.media.OkHttpImageFetcher
+import dev.flux.host.resolveCapabilityArgText
 import dev.flux.host.shadow.ShadowTree
 import dev.flux.host.signal.SignalGraph
 import dev.flux.host.transport.FluxTransport
@@ -96,6 +97,15 @@ public class FluxSession(
                     .makeDev(nativeHost = nativeHost)
                     .withEntries(notesModule?.registryEntries() ?: emptyList()),
         )
+
+    init {
+        // FLUX-048: the WebView capability bodies recover interned string args
+        // (src / script / message) through the executor's live frame table —
+        // wired here, right after the executor (which owns the table) exists.
+        (nativeHost as? dev.flux.app.native.AndroidNativeCapabilityHost)?.let {
+            it.argTextResolver = executor::resolveCapabilityArgText
+        }
+    }
 
     /** Starts (or re-binds) the transport → executor frame feed. Idempotent. */
     public fun start() {
