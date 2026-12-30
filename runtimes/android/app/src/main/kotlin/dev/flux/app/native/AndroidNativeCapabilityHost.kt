@@ -52,10 +52,19 @@ public class AndroidNativeCapabilityHost(
     /** The currently cached push token (cap 6), or null before the first fetch. */
     internal var cachedPushToken: String? = null
 
+    /** Resolves an interned capability-argument string id to text. The app
+     * shell wires this to the executor's live frame table after construction
+     * (see [FluxSession]); when unwired (headless builds) string-taking
+     * capability bodies degrade to a typed denial rather than guessing text. */
+    public var argTextResolver: ((UInt) -> String?)? = null
+
     override fun handles(
         capId: UInt,
         methodId: UShort,
-    ): Boolean = capId in 6u..11u
+    ): Boolean = capId in 6u..11u ||
+        // FLUX-048: all three WebView ops perform real android.webkit work
+        // against the live webview mounted by the renderer (WebHostViews).
+        (capId == 12u && methodId >= 1u.toUShort() && methodId <= 3u.toUShort())
 
     override fun call(
         capId: UInt,
@@ -78,6 +87,7 @@ public class AndroidNativeCapabilityHost(
                 9u -> fileSystem(methodId, args, resolve)
                 10u -> deepLink(methodId, args, resolve)
                 11u -> sensors(methodId, args, resolve)
+                12u -> web(methodId, args, signals, id)
                 else -> throw VmError(TYPE_MISMATCH, 0u)
             }
         } catch (e: VmError) {
