@@ -29,6 +29,10 @@ enum FrameKind {
     static let internStringByte: UInt8 = 0x07
     /// `StringInterned` response frame type byte (Appendix D §D.12.7, Server → Host).
     static let stringInternedByte: UInt8 = 0x08
+    /// `DebugCommand` frame type byte (Appendix D §D.12, ADR-0039 / FLUX-062,
+    /// Server → Host): decoded through `decodeDebugCommand`, never the tree
+    /// frame `decode` dispatch.
+    static let debugCommandByte: UInt8 = 0x11
 }
 
 /// Decodes Flux binary frames (Appendix D) into host-side `FluxFrame` models.
