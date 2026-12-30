@@ -75,7 +75,10 @@ pub(crate) async fn serve_client(stream: TcpStream, shared: Arc<Shared>) -> Resu
     // tagged with (ADR-0062). Assigned exactly once, by the accepted `Hello`
     // that breaks out of the handshake loop (every other loop exit returns).
     let mut host_id: Option<u32>;
-    let mut queue: BroadcastReceiver<Vec<u8>> = loop {
+    let (mut queue, mut commands): (
+        BroadcastReceiver<Vec<u8>>,
+        tokio::sync::mpsc::Receiver<Vec<u8>>,
+    ) = loop {
         let next = tokio::time::timeout_at(deadline, reader.next()).await;
         match next {
             Err(_) => return Ok(()), // handshake timeout: drop silent clients
@@ -97,9 +100,21 @@ pub(crate) async fn serve_client(stream: TcpStream, shared: Arc<Shared>) -> Resu
                         writer.send(Message::Binary(reply.into())).await?;
                         if accepted {
                             // Accepted - tag this connection's frames (ADR-0062)
-                            // and register for broadcasts.
+                            // and register for broadcasts, plus open this
+                            // session's DevTools command sink (FLUX-062): the
+                            // relay writes encoded `0x11` frames into the queue
+                            // this task drains below, so debugger commands
+                            // interleave with Init/Delta on the one wire the
+                            // device owns. A rejected handshake never reaches
+                            // this branch and never gets a sink.
                             host_id = outcome.host_id;
-                            break shared.register();
+                            let Some(id) = host_id else {
+                                return Ok(());
+                            };
+                            let (sink, commands) =
+                                tokio::sync::mpsc::channel(super::HOST_COMMAND_QUEUE);
+                            shared.register_host_sink(id, sink);
+                            break (shared.register(), commands);
                         }
                     }
                     // Rejected - close without registering
@@ -134,6 +149,14 @@ pub(crate) async fn serve_client(stream: TcpStream, shared: Arc<Shared>) -> Resu
                     tracing::warn!("client fell behind or channel closed; closing session");
                     return Ok(());
                 }
+            },
+            command = commands.recv() => match command {
+                // FLUX-062: a relayed DevTools `0x11` frame. The relay already
+                // encoded it; write it verbatim. A `None` means the relay task
+                // is gone (server teardown), which ends this session like a
+                // closed broadcast queue does.
+                Some(bytes) => writer.send(Message::Binary(bytes.into())).await?,
+                None => return Ok(()),
             },
         }
     }
