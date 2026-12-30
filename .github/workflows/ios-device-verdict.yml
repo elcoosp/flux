@@ -1,0 +1,114 @@
+name: ios-device-verdict
+
+# FLUX-065 — the ADR-0048 physical-device collection run, as CI.
+#
+# Everything else in the ADR-0048 apparatus has landed (FLUX-066 harness on
+# both hosts, the Phase-1 declarative spike behind `declarativeTextTier`, the
+# executable Phase-2 gate with its fail-closed recorded-verdict artifact —
+# `ci_ondevice --write-verdict`/`--verify-verdict`). The ONLY remaining noun is
+# one physical-device collection run emitting the two legs
+# (`ios-imperative-dev` + `ios-declarative-dev`); the legs skip on a simulator
+# by design (the §3.10 < 3 ms budget is a physical-device target), so no
+# `adr48-verdict.json` exists yet.
+#
+# This workflow is DISPATCH-ONLY and FAIL-CLOSED: run it on a runner with a
+# physical iOS device attached (a self-hosted macOS runner provisioned with
+# Xcode + a code-signing identity for the device; `FLUX_IOS_DEVICE_ID` may pin
+# a specific UDID, otherwise the first device `xcrun devicectl`/`xcrun
+# xctrace` discovers is used). Without a device the job FAILS — a green run
+# without the numbers would violate ADR-0048's own contract ("Record the
+# numbers either way").
+#
+# On success it uploads `adr48-verdict.json` (the recorded verdict artifact,
+# both legs embedded, re-verified fail-closed inside the run) as the
+# `adr48-verdict` artifact. ADR-0048's status and AGENTS.md §0.2 then flip in
+# the change that cites those numbers — the prose decision without the numbers
+# is forbidden there.
+
+on:
+  workflow_dispatch:
+    inputs:
+      device_id:
+        description: "Optional physical-device UDID (defaults to first discovered device)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-device-verdict
+  cancel-in-progress: false
+
+jobs:
+  device-verdict:
+    name: ADR-0048 physical-device collection (fail-closed)
+    # A physical device is only ever attached to a self-hosted runner; the
+    # required labels are the operator contract (see the repo's device-runner
+    # provisioning note in ADR-0048's status update).
+    runs-on: [self-hosted, macOS, ios-device]
+    env:
+      FLUX_IOS_DEVICE_ID: ${{ inputs.device_id || '' }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Verify a physical device is attached (fail-closed)
+        run: |
+          udid="${FLUX_IOS_DEVICE_ID:-}"
+          if [ -z "$udid" ]; then
+            udid="$(xcrun devicectl list devices 2>/dev/null \
+              | grep -E '[0-9A-F]{8}-?[0-9A-F]{4}-?[0-9A-F]{8,20}[[:space:]]+(connected|available)' \
+              | grep -oE '[0-9A-F]{8}-?[0-9A-F]{4}-?[0-9A-F]{8,20}' | head -1 || true)"
+          fi
+          if [ -z "$udid" ]; then
+            udid="$(xcrun xctrace list devices 2>/dev/null \
+              | awk '/^== Devices ==/{f=1;next} /^== /{f=0} f' \
+              | grep -oE '\([0-9A-F]{8}-[0-9A-F]{8,20}\)' | tr -d '()' | head -1 || true)"
+          fi
+          if [ -z "$udid" ]; then
+            echo "::error::No physical iOS device attached — the ADR-0048 verdict requires a device run; refusing to continue (a green run without numbers would be a lie)"
+            exit 1
+          fi
+          echo "device udid: $udid"
+          echo "FLUX_IOS_DEVICE_ID=$udid" >> "$GITHUB_ENV"
+
+      - name: Install Rust toolchain
+        # TODO(sha-pin): resolve the commit SHA for this third-party action before v1.0
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        # TODO(sha-pin): resolve the commit SHA for this third-party action before v1.0
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install XcodeGen
+        # The FluxApp.xcodeproj is generated from the frozen manifest
+        # (runtimes/ios/project.yml) — the perf-harness simulator job predates
+        # this step and silently skips when the project is missing; the device
+        # job must NOT: generate before collecting.
+        run: brew install xcodegen
+
+      - name: Generate the Xcode project
+        working-directory: runtimes/ios
+        run: xcodegen generate
+
+      - name: Run the perf harness in device mode (fail-closed)
+        run: bash scripts/run-perf-harness.sh --require-ios-device
+
+      - name: Assert the recorded verdict exists
+        # The device mode collects BOTH legs, so run-perf-harness.sh writes and
+        # re-verifies the artifact in the same run (pinned by
+        # crates/flux-perf-harness/tests/verdict_write_verify_gate.rs). If it is
+        # missing here, the collection was partial — fail rather than upload.
+        run: |
+          if [ ! -s adr48-verdict.json ]; then
+            echo "::error::adr48-verdict.json was not written — the ADR-0048 legs did not both collect (partial collection must fail, not upload)"
+            exit 1
+          fi
+          cat adr48-verdict.json
+
+      - name: Upload the ADR-0048 verdict artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: adr48-verdict
+          path: adr48-verdict.json
