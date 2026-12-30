@@ -20,19 +20,39 @@ public final class WebHostView: FluxAdapter {
     public typealias View = WKWebView
     weak var executor: (any FluxExecutor)?
 
+    /// The script-message channel name the page posts host-bound messages on
+    /// (`window.webkit.messageHandlers.<name>.postMessage(...)`).
+    static let bridgeName = "fluxHost"
+
+    /// The bound `onMessage` bridge callback (FLUX-048), set by `bindHandler`.
+    private var onMessageHandler: FluxHandlerId?
+    /// The node identity stamped on dispatched web-message events.
+    private var bridgeNodeId: FluxNodeId?
+    /// The bridge this adapter registers its live webview with. Defaults to
+    /// the process-wide shared bridge; tests inject an isolated instance.
+    private let bridge: WebHostBridge
+
     /// Placeholder shown until the first navigation commits or on load failure.
     /// A system symbol is always available and never `nil`.
     private static let placeholder: UIImage = {
         UIImage(systemName: "globe") ?? UIImage()
     }()
 
-    public init(executor: (any FluxExecutor)? = nil) { self.executor = executor }
+    public init(executor: (any FluxExecutor)? = nil, bridge: WebHostBridge = .shared) {
+        self.executor = executor
+        self.bridge = bridge
+    }
 
     public func create() -> WKWebView {
         let config = WKWebViewConfiguration()
         // Sandbox the web content: no native bridge, no file access, no
         // in-page media capture beyond what the web page itself requests.
         config.preferences.javaScriptCanOpenWindowsAutomatically = false
+        // FLUX-048 message bridge: the page posts host-bound messages on the
+        // `fluxHost` channel. The proxy is retained by the userContentController,
+        // so it must hold the view weakly (no retain cycle).
+        let proxy = ScriptMessageProxy(owner: self)
+        config.userContentController.add(proxy, name: Self.bridgeName)
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = delegate
         webView.backgroundColor = .systemBackground
@@ -57,10 +77,24 @@ public final class WebHostView: FluxAdapter {
     }
 
     public func bindHandler(_ handlerId: FluxHandlerId, to view: WKWebView, nodeId: FluxNodeId) {
-        // `WebHost` has no handlers in the MLP.
+        // FLUX-048: the `onMessage` message-bridge callback — the page posts to
+        // the host on the `fluxHost` channel and the proxy dispatches this
+        // handler with the message as the payload. Also registers the live
+        // webview with the bridge so the WebView capability ops (evaluate /
+        // sendMessage / load) can reach it.
+        onMessageHandler = handlerId
+        bridgeNodeId = nodeId
+        bridge.register(nodeId: nodeId, view: view)
     }
 
     public func destroy(_ view: WKWebView) {
+        view.configuration.userContentController
+            .removeScriptMessageHandler(forName: Self.bridgeName)
+        if let nodeId = bridgeNodeId {
+            bridge.unregister(nodeId: nodeId)
+        }
+        onMessageHandler = nil
+        bridgeNodeId = nil
         view.stopLoading()
         view.navigationDelegate = nil
     }
@@ -100,4 +134,40 @@ public final class WebHostView: FluxAdapter {
     }
 
     private lazy var delegate: Delegate = Delegate(owner: self)
+
+    // MARK: - Message bridge
+
+    /// Handles one web→host message (the script-message proxy calls this).
+    /// Non-string bodies degrade to their description; a message with no bound
+    /// `onMessage` handler is logged and dropped (never a crash).
+    func handleWebMessage(body: Any) {
+        let text = body as? String ?? String(describing: body)
+        guard let handlerId = onMessageHandler else {
+            print("[FluxUIKit] WebHost received a web message with no onMessage handler bound")
+            return
+        }
+        executor?.dispatch(
+            FluxEvent(
+                handlerId: handlerId,
+                nodeId: bridgeNodeId ?? 0,
+                payload: .str(text)
+            )
+        )
+    }
+
+    /// Weak proxy so the (strongly retained by the userContentController)
+    /// script-message handler cannot keep the view alive.
+    private final class ScriptMessageProxy: NSObject, WKScriptMessageHandler {
+        private weak var owner: WebHostView?
+
+        init(owner: WebHostView?) { self.owner = owner }
+
+        func userContentController(
+            _ userContentController: WKUserContentController,
+            didReceive message: WKScriptMessage
+        ) {
+            guard message.name == WebHostView.bridgeName, let owner = owner else { return }
+            owner.handleWebMessage(body: message.body)
+        }
+    }
 }
