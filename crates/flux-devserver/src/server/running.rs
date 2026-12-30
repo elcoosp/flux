@@ -44,10 +44,10 @@ pub(super) fn initial_compile(shared: &Arc<Shared>) {
         shared.devtools_router.lock().set_source_map(map);
     }
     for json in &perf_json {
-        shared
-            .devtools_router
-            .lock()
-            .route_telemetry(&flux_ir_serde::TelemetryEvent::perf_record(json.clone()));
+        shared.devtools_router.lock().route_telemetry(
+            &flux_ir_serde::TelemetryEvent::perf_record(json.clone()),
+            None,
+        );
     }
 }
 
