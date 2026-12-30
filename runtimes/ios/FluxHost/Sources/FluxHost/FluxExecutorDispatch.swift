@@ -87,6 +87,13 @@ extension FluxExecutor {
             case let .success(.halt(outcome)):
                 graph = store
                 return (outcome, nil)
+            case let .success(.suspended(state)) where state.debug:
+                // DevTools pause/step/breakpoint boundary (FLUX-062): park it
+                // locally — no future to resolve, no AwaitSuspend frame — and
+                // end this dispatch; `resume`/`step` re-enter it from the gate.
+                parkDebugContinuation(state: state)
+                graph = store
+                return (nil, nil)
             case let .success(.suspended(state)):
                 // Unified sync/async bridge (ADR-0045): `futureReg` holds the
                 // result-cell id returned by `CALL_CAP`. If the cell is `ready`
