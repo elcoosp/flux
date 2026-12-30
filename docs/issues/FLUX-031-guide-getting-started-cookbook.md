@@ -1,6 +1,12 @@
 ---
 id: FLUX-031
-status: done
+status: done   # verified 2026-12-30: cookbook complete 27/27 (the 19 missing
+               # primitive pages landed, prop contracts transcribed from the
+               # stdlib/*.flux signatures) and the row's "CI link-check"
+               # Testing Decision is enforced — website-check.yml runs
+               # test:coverage + check:coverage as blocking steps (the checker
+               # was previously wired into no workflow and listed 19 missing
+               # pages).
 lane: LANE-R
 phase: "Phase 8"
 blocked_by:
