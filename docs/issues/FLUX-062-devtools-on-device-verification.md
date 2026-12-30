@@ -114,3 +114,54 @@ ingests. The process comes up alive and holds a `:7333` connection.
 ## Out of Scope
 
 - The views themselves (FLUX-058..061) — this proves them.
+
+## Verification (2026-12-31): the debugger's command half reaches the live host
+
+The 2026-08-30 verification above proved the *telemetry* direction end to
+end, but the 2026-12-31 re-verification found the loop still only half real:
+the `DebugCommand` (`0x11`) frames a DevTools client sent were drained and
+discarded by the dev server (`server.rs` "observed but not forwarded" — the
+code-audit §6.3 HIGH finding), the relay dropped the echo `command_id`, and
+neither host even decoded `0x11` (the Kotlin host raised a WIRE banner —
+"unknown frame kind" — on every command, so forwarding would have broken real
+devices). Under the roadmap's "ship it, not scaffold it" bar a debugger that
+cannot pause/step/resume a real running app is not on-device verification;
+this leg closes it:
+
+- **Server (`crates/flux-devserver`):** the relay writes every decoded
+  `DebugCommandFrame` into each live host session's command sink
+  (`Shared::forward_command`, registered only after an accepted `Hello` —
+  audit C7), and each session task drains its sink into the host's `:7331`
+  socket so commands interleave with Init/Delta on the one wire the device
+  owns. The echo `command_id` survives the whole path (the router now carries
+  the frame, not just the inner command). Dead/stalled sessions are pruned by
+  the fan-out itself (audit H15's eviction policy, command side).
+- **Android host (`runtimes/android/host`):** `FrameDeserializer` gains the
+  `0x11` decode arm (`FrameDeserializerDebug`, fail-closed versioning per
+  ADR-0056), `DebugControl` is the VM-execution gate (`Pause` suspends before
+  the next instruction, `Step` executes exactly one instruction then pauses,
+  breakpoints suspend at the offset, `Resume` drains the parked
+  continuations), `Interp.execTail` consults the gate per instruction (zero
+  release cost, ADR-0040's model), and the executor parks debug suspensions
+  through the resumable path (`FluxExecutorDebug`) instead of surfacing them
+  as bogus `INVALID_DISPATCH`. `RequestSnapshot` re-emits the current signal
+  cells through the existing telemetry path (ADR-0042 base state).
+- **iOS host (`runtimes/ios/FluxHost`):** the same mirror —
+  `FrameDeserializerDebug.decodeDebugCommand`, `DebugGate` +
+  `fluxDebugGate`, `execTailWith` gate, debug-aware parking in the resumable
+  driver, `handleFrame` routing, `emitStateSnapshot`.
+- **Runnable demo:** `cargo run --example host_emulator -p flux-devtools-ui`
+  now consumes the commands too — Pause/Step/Resume drive its stream exactly
+  like the device VMs — so `flux-devtools` + the emulator demonstrate the
+  whole loop without a device.
+- **Pinned by:** `crates/flux-devserver/tests/devtools_host_commands.rs`
+  (real sockets: command reaches the accepted host with the id intact,
+  fan-out to every connected host, departed sessions pruned);
+  `runtimes/android/host/src/test/kotlin/dev/flux/host/vm/debug/DebugControlVmTest.kt`,
+  `.../DebugCommandExecutorTest.kt`, `.../wire/FrameDeserializerDebugTest.kt`;
+  `runtimes/ios/FluxHost/Tests/FluxHostTests/DebugControlVmTests.swift`,
+  `.../DebugCommandDecoderTests.swift`.
+
+Blockers carried over from the 2026-08-30 leg still stand where noted (a
+screenshot of the gpui window needs a capturable display; the full native-app
+UI run is the FLUX-036/FLUX-069 dogfood evidence).
