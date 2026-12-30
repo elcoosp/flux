@@ -111,7 +111,11 @@ struct SuspendState {
     let signals: [(UInt32, FluxValue)]
     /// The register holding the awaited future handle at suspension. The executor
     /// reads `registers[futureReg]` to obtain the future to resolve (ADR-0044).
+    /// A DevTools pause/step/breakpoint suspension (`debug`, FLUX-062) has none.
     let futureReg: UInt8
+    /// `true` = a DevTools pause/step/breakpoint boundary (FLUX-062), not an
+    /// `AWAIT`: the executor parks the continuation instead of resolving a future.
+    let debug: Bool
 }
 
 /// The result of a resumable handler dispatch (ADR-0044).
