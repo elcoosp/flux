@@ -71,6 +71,10 @@ pub(crate) async fn serve_client(stream: TcpStream, shared: Arc<Shared>) -> Resu
     // leave the client subscribed to Init/Delta traffic.
     let (mut writer, mut reader) = socket.split();
     let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
+    // The server-assigned id this connection's DevTools-bound frames are
+    // tagged with (ADR-0062). Assigned exactly once, by the accepted `Hello`
+    // that breaks out of the handshake loop (every other loop exit returns).
+    let mut host_id: Option<u32>;
     let mut queue: BroadcastReceiver<Vec<u8>> = loop {
         let next = tokio::time::timeout_at(deadline, reader.next()).await;
         match next {
@@ -87,11 +91,14 @@ pub(crate) async fn serve_client(stream: TcpStream, shared: Arc<Shared>) -> Resu
                     // at the frame-kind layer). Only an `Init` reply means
                     // "accepted": check the wire frame-kind byte at header offset
                     // 5 (Appendix D §D.12: magic(4) version(1) frame_type(1)).
-                    if let Some(reply) = handle_hello(&bytes, &shared).await {
+                    let outcome = handle_hello(&bytes, &shared).await;
+                    if let Some(reply) = outcome.reply {
                         let accepted = reply.get(5) == Some(&flux_ir_serde::FRAME_INIT);
                         writer.send(Message::Binary(reply.into())).await?;
                         if accepted {
-                            // Accepted - register for broadcasts
+                            // Accepted - tag this connection's frames (ADR-0062)
+                            // and register for broadcasts.
+                            host_id = outcome.host_id;
                             break shared.register();
                         }
                     }
@@ -110,7 +117,7 @@ pub(crate) async fn serve_client(stream: TcpStream, shared: Arc<Shared>) -> Resu
         tokio::select! {
             incoming = reader.next() => match incoming {
                 Some(Ok(Message::Binary(bytes))) => {
-                    for frame in handle_host_frame(&bytes, &shared).await {
+                    for frame in handle_host_frame(&bytes, &shared, &mut host_id).await {
                         writer.send(Message::Binary(frame.into())).await?;
                     }
                 }
