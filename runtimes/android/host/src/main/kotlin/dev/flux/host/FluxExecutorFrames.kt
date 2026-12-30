@@ -27,6 +27,15 @@ import kotlinx.coroutines.withContext
 @MainThread
 public fun FluxExecutor.receiveFrameBytes(bytes: ByteArray) {
     vmScope.launch {
+        // FLUX-062: a DevTools command (`0x11`) rides the same socket as the
+        // tree frames but is NOT one — `FrameDeserializer.deserialize` rejects
+        // it as an unknown kind, which used to raise a WIRE banner on every
+        // debugger command. Route it to the VM execution gate instead; it can
+        // never touch the shadow tree.
+        if (isDebugCommandFrame(bytes)) {
+            applyDebugCommand(bytes)
+            return@launch
+        }
         val frame =
             try {
                 dev.flux.host.wire.FrameDeserializer.deserialize(bytes)
