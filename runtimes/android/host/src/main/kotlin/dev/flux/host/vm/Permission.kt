@@ -84,6 +84,12 @@ public fun requiredPermission(capId: UInt, methodId: UInt): PermissionKind? {
         11u -> PermissionKind.Sensors // Sensors.read
         12u -> PermissionKind.None // WebView.load — sandbox-contained, no OS prompt (FLUX-048)
         13u -> PermissionKind.NativeModule // NativeModule.invoke — explicit .native grant (FLUX-046)
+        // User-capability band (FLUX-046): every id derived into
+        // [USER_CAP_BASE, USER_CAP_END) is a user-authored native-module
+        // wrapper, so it always gates on the explicit `.native` grant — the
+        // escape hatch never bypasses the gate (mirrors the Rust
+        // `required_permission` user-band arm 1:1).
+        in USER_CAP_BASE until USER_CAP_END -> PermissionKind.NativeModule
         else -> null
     }.also { _ -> methodId } // methodId is unused today: one permission per capability family
 }
