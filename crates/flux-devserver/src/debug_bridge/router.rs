@@ -10,7 +10,8 @@
 use std::collections::BTreeMap;
 
 use flux_ir_serde::{
-    DebugCommand, EnrichedTelemetryEvent, TaggedHostAnnounceFrame, TelemetryEvent, UNTAGGED_HOST_ID,
+    DebugCommandFrame, EnrichedTelemetryEvent, TaggedHostAnnounceFrame, TelemetryEvent,
+    UNTAGGED_HOST_ID,
 };
 use tokio::sync::mpsc;
 
@@ -37,8 +38,10 @@ pub struct DevToolsRouter {
     devtools: Vec<mpsc::Sender<(u32, EnrichedTelemetryEvent)>>,
     /// One sender per connected DevTools client (host-identity stream).
     host_announce: Vec<mpsc::Sender<TaggedHostAnnounceFrame>>,
-    /// Where host-bound `DebugCommand`s are forwarded.
-    host_command: mpsc::Sender<DebugCommand>,
+    /// Where host-bound `DebugCommand`s are forwarded. The whole
+    /// [`DebugCommandFrame`] travels (not just the inner command) so the echo
+    /// `command_id` a DevTools client minted reaches the host intact (FLUX-062).
+    host_command: mpsc::Sender<DebugCommandFrame>,
     /// The most recent enriched telemetry batch, replayed to DevTools clients
     /// that subscribe after it was emitted (snapshot-on-connect, FLUX-039),
     /// each event paired with its originating host id (ADR-0062).
@@ -52,9 +55,10 @@ pub struct DevToolsRouter {
 }
 
 impl DevToolsRouter {
-    /// Creates a router; `host_command` receives every forwarded `DebugCommand`.
+    /// Creates a router; `host_command` receives every forwarded
+    /// [`DebugCommandFrame`].
     #[must_use]
-    pub fn new(source_map: SourceMap, host_command: mpsc::Sender<DebugCommand>) -> Self {
+    pub fn new(source_map: SourceMap, host_command: mpsc::Sender<DebugCommandFrame>) -> Self {
         Self {
             source_map,
             devtools: Vec::new(),
@@ -177,9 +181,10 @@ impl DevToolsRouter {
         reached
     }
 
-    /// Forwards a `DebugCommand` to the host. Returns `false` if the host is gone.
+    /// Forwards a `DebugCommandFrame` (command + echo `command_id`) to the host
+    /// relay. Returns `false` if the relay channel is gone or full.
     #[must_use]
-    pub fn route_command(&self, command: DebugCommand) -> bool {
-        self.host_command.try_send(command).is_ok()
+    pub fn route_command(&self, frame: DebugCommandFrame) -> bool {
+        self.host_command.try_send(frame).is_ok()
     }
 }
