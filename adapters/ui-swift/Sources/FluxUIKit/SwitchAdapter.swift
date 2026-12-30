@@ -39,6 +39,8 @@ public final class SwitchAdapter: FluxAdapter {
             view.isOn = value
         }
         view.isEnabled = new.getBool(named: "enabled") ?? true
+        // FLUX-044: surface host-render-only a11y props onto the native view.
+        applyAccessibility(new, to: view)
     }
 
     public func setChildren(_ children: [AnyObject], on view: UISwitch) {}

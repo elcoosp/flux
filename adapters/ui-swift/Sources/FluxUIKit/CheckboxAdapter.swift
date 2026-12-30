@@ -45,6 +45,8 @@ public final class CheckboxAdapter: FluxAdapter {
         applyGlyph(view)
         if let label = new.getString(named: "label") { view.setTitle(label, for: .normal) }
         view.isEnabled = new.getBool(named: "enabled") ?? true
+        // FLUX-044: surface host-render-only a11y props onto the native view.
+        applyAccessibility(new, to: view)
     }
 
     public func setChildren(_ children: [AnyObject], on view: UIButton) {}

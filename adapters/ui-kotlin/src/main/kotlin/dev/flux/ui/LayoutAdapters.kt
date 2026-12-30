@@ -26,6 +26,9 @@ public class StackAdapter private constructor() : FluxAdapter<FluxNativeView> {
         }
         // Stack paints children back-to-front; the host renderer uses `zOrder`.
         if (view.getProperty(PROP_Z_ORDER) != true) view.setProperty(PROP_Z_ORDER, true)
+
+        // FLUX-044: surface host-render-only a11y props to the native view.
+        view.applyAccessibility(props)
     }
 
     override fun setChildren(
@@ -78,6 +81,9 @@ public class GridAdapter private constructor() : FluxAdapter<FluxNativeView> {
         props.getFloat(PropsIndex.STACK_GAP)?.let { gap ->
             if (view.getProperty(PROP_GAP) != gap) view.setProperty(PROP_GAP, gap)
         }
+
+        // FLUX-044: surface host-render-only a11y props to the native view.
+        view.applyAccessibility(props)
     }
 
     override fun setChildren(
@@ -126,6 +132,9 @@ public class SpacerAdapter private constructor() : FluxAdapter<FluxNativeView> {
     ) {
         val flex = props.getFloat(PropsIndex.SPACER_FLEX) ?: 1.0
         if (view.getProperty(PROP_FLEX) != flex) view.setProperty(PROP_FLEX, flex)
+
+        // FLUX-044: surface host-render-only a11y props to the native view.
+        view.applyAccessibility(props)
     }
 
     override fun setChildren(
@@ -176,6 +185,9 @@ public class SafeAreaAdapter private constructor() : FluxAdapter<FluxNativeView>
         } ?: run {
             if (view.getProperty(PROP_EDGES) != null) view.setProperty(PROP_EDGES, null)
         }
+
+        // FLUX-044: surface host-render-only a11y props to the native view.
+        view.applyAccessibility(props)
     }
 
     override fun setChildren(

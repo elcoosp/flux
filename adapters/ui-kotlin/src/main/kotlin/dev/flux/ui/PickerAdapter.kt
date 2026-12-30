@@ -34,6 +34,9 @@ public class PickerAdapter private constructor() : FluxAdapter<FluxNativeView> {
 
         val enabled = props.getBool(PropsIndex.PICKER_ENABLED, true)
         if (view.getProperty(PROP_ENABLED) != enabled) view.setProperty(PROP_ENABLED, enabled)
+
+        // FLUX-044: surface host-render-only a11y props to the native view.
+        view.applyAccessibility(props)
     }
 
     override fun setChildren(

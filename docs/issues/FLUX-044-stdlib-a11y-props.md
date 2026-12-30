@@ -1,6 +1,15 @@
 ---
 id: FLUX-044
-status: done
+status: done   # verified 2026-12-30 (re-opened + re-closed): the accessors existed (Props.getAccessibility*
+               # / FluxNativeView.applyAccessibility) but only Text/Button threaded them — none of
+               # the FLUX-037..043 primitives did, and no cross-kit test pinned the contract. Now
+               # closed: all 16 FLUX-037..043 component adapters thread applyAccessibility on both
+               # kits (Kotlin LayoutAdapters/OverlayMotionAdapters/Switch/Checkbox/Slider/Picker/
+               # DatePicker/TextArea/Toggle/Gesture + the Swift mirrors incl. the shared
+               # OverlayContainerAdapter base), the contract row is Appendix F "F2 — Accessibility
+               # props", and the per-backend sweep tests pin it (AccessibilityAdapterTest.kt —
+               # red/green-verified in CI-adjacent local JVM run — and AccessibilityAdapterTests.swift
+               # on the FluxUIKit scheme).
 lane: LANE-N
 phase: "Phase 2"
 blocked_by: []

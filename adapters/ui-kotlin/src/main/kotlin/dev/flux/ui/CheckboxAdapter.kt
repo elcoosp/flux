@@ -33,6 +33,9 @@ public class CheckboxAdapter private constructor() : FluxAdapter<FluxNativeView>
         props.getString(PropsIndex.CHECKBOX_LABEL)?.let { label ->
             if (view.getProperty(PROP_LABEL) != label) view.setProperty(PROP_LABEL, label)
         }
+
+        // FLUX-044: surface host-render-only a11y props to the native view.
+        view.applyAccessibility(props)
     }
 
     override fun setChildren(

@@ -48,6 +48,8 @@ public final class DatePickerAdapter: FluxAdapter {
             view.maximumDate = Date(timeIntervalSince1970: TimeInterval(max) / 1000)
         }
         view.isEnabled = new.getBool(named: "enabled") ?? true
+        // FLUX-044: surface host-render-only a11y props onto the native view.
+        applyAccessibility(new, to: view)
     }
 
     public func setChildren(_ children: [AnyObject], on view: UIDatePicker) {}

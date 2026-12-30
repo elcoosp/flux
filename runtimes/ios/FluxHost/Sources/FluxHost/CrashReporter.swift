@@ -8,11 +8,16 @@
 //
 //  ADR-0049 does not apply (new iOS-native type).
 //
-//  RELEASE-TODO: wire `SignalExceptionHandler` / `NSSetUncaughtExceptionHandler`
-//  to capture the raw backtrace, then resolve the top frame to a generated
-//  component id via the embedded source map. This build provides the shape and
-//  the `report(_:)` entry point; the handler registration is a one-line shell
-//  call in `FluxApp` launch.
+//  The uncaught-exception handler is registered once at `FluxApp` launch by
+//  the app shell (`FluxAppMain.init` → `install()`), and `report(_:)` maps the
+//  exception into a `FluxError` carrying `callStackSymbols` as the source
+//  references. Resolving the top frame to a generated component id via the
+//  embedded source map is the follow-up beyond this row's native-host scope
+//  (the issue's "where possible" clause); the shape and the launch wiring are
+//  the shipped contract. Release-configuration builds compile this whole
+//  block — the Debug test gate compiles it out by design, so
+//  `.github/workflows/ios-check.yml` carries the Release-configuration compile
+//  gate that machine-verifies it.
 
 import Foundation
 
@@ -28,9 +33,20 @@ public final class CrashReporter: @unchecked Sendable {
     /// a concurrency hazard in practice.
     public private(set) var lastCrash: FluxError?
 
+    /// Whether the global handlers have been installed in this process.
+    ///
+    /// The launch-wiring seam (FLUX-035): `FluxAppMain.init` sets this by
+    /// calling `install()` before any runtime work starts, so a
+    /// Release-configuration test running in the app host can assert the
+    /// registration actually happened at launch rather than trusting the call
+    /// site's presence.
+    public private(set) var isInstalled: Bool
+
     public static let shared = CrashReporter()
 
-    private init() {}
+    private init() {
+        isInstalled = false
+    }
 
     /// Records a crash as a `FluxError`. In a full build this is invoked from the
     /// installed `NSSetUncaughtExceptionHandler` / signal handler; here it is the
@@ -41,12 +57,14 @@ public final class CrashReporter: @unchecked Sendable {
 
     /// Installs the global handlers. Idempotent; safe to call once at launch.
     public func install() {
+        guard !isInstalled else { return }
         NSSetUncaughtExceptionHandler { exception in
             CrashReporter.shared.report(
                 message: "\(exception.name.rawValue): \(exception.reason ?? "unknown")",
                 callSites: exception.callStackSymbols
             )
         }
+        isInstalled = true
     }
 }
 #endif

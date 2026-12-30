@@ -91,6 +91,17 @@ jobs:
         working-directory: runtimes/ios
         run: xcodebuild test -scheme FluxApp -destination "id=${{ steps.sim.outputs.sim_id }}" -quiet
 
+      - name: Release-configuration compile gate (FLUX-035)
+        # The FLUX-035 crash reporter (FluxHost/CrashReporter.swift) and its
+        # FluxApp launch wiring (Sources/FluxAppMain.swift) live behind
+        # `#if !DEBUG`, which the Debug build+test step above never compiles.
+        # Build the scheme in Release so the release-only code — and the
+        # `CrashReporter.shared.install()` call the row requires at launch —
+        # is machine-compiled on every runtimes/ios change (the T-605
+        # rehearsal command shape; generic destination needs no booted sim).
+        working-directory: runtimes/ios
+        run: xcodebuild build -scheme FluxApp -configuration Release -destination "generic/platform=iOS Simulator" CODE_SIGNING_ALLOWED=NO -quiet
+
       - name: Test ui-swift adapter (SPM)
         working-directory: adapters/ui-swift
         # xcodebuild (not `swift test`): the package is iOS-only, so tests

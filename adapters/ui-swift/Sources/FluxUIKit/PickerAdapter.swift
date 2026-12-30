@@ -63,6 +63,8 @@ public final class PickerAdapter: FluxAdapter {
             view.selectRow(Int(selected), inComponent: 0, animated: false)
         }
         view.isUserInteractionEnabled = new.getBool(named: "enabled") ?? true
+        // FLUX-044: surface host-render-only a11y props onto the native view.
+        applyAccessibility(new, to: view)
     }
 
     public func setChildren(_ children: [AnyObject], on view: UIPickerView) {}

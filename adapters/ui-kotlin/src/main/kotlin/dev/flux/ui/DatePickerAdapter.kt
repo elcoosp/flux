@@ -37,6 +37,9 @@ public class DatePickerAdapter private constructor() : FluxAdapter<FluxNativeVie
 
         val enabled = props.getBool(PropsIndex.DATE_PICKER_ENABLED, true)
         if (view.getProperty(PROP_ENABLED) != enabled) view.setProperty(PROP_ENABLED, enabled)
+
+        // FLUX-044: surface host-render-only a11y props to the native view.
+        view.applyAccessibility(props)
     }
 
     override fun setChildren(

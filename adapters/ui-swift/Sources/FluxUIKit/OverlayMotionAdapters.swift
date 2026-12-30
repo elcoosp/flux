@@ -39,6 +39,8 @@ public class OverlayContainerAdapter: FluxAdapter {
         // the native surface is wired. Absent means no handler (degraded form).
         let onDismiss = new.getHandler(named: "onDismiss")
         view.fluxRecord(FluxRecordedProp.onDismiss, onDismiss as Any)
+        // FLUX-044: surface host-render-only a11y props onto the native view.
+        applyAccessibility(new, to: view)
     }
 
     public func setChildren(_ children: [AnyObject], on view: UIView) {
@@ -96,5 +98,7 @@ public final class AnimateAdapter: OverlayContainerAdapter {
         view.fluxRecord(FluxRecordedProp.signal, signal as Any)
         view.fluxRecord(FluxRecordedProp.curve, curve as Any)
         view.fluxRecord(FluxRecordedProp.duration, duration as Any)
+        // FLUX-044: surface host-render-only a11y props onto the native view.
+        applyAccessibility(new, to: view)
     }
 }

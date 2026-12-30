@@ -54,6 +54,8 @@ public final class GestureAdapter: FluxAdapter {
         attachRecognizer(kind: kind, to: view)
         view.gestureEnvironment?.error = nil
         view.gestureEnvironment?.threshold = Double(new.getFloat(named: "threshold") ?? 0.0)
+        // FLUX-044: surface host-render-only a11y props onto the native view.
+        applyAccessibility(new, to: view)
     }
 
     public func setChildren(_ children: [AnyObject], on view: UIView) {

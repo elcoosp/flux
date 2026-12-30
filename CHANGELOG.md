@@ -8,6 +8,49 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Accessibility props threaded through every FLUX-037..043 adapter (roadmap §4 Phase 2 / FLUX-044) — `[verified]`
+- **The row's adapter-contract noun, re-opened and re-closed with evidence.**
+  The accessors existed (`Props.getAccessibilityLabel/Role/FocusOrder`,
+  `FluxNativeView.applyAccessibility`) but only `Text`/`Button` called them —
+  none of the FLUX-037..043 primitives did (proven-undone: grep for
+  `applyAccessibility` call sites), and the Testing Decision ("each new
+  primitive's parity test asserts the a11y prop reaches the native view's
+  accessibility element on both backends") had no test on either backend.
+  - All 16 FLUX-037..043 component adapters now thread `applyAccessibility`:
+    Kotlin `LayoutAdapters` (Stack/Grid/Spacer/SafeArea), `OverlayMotionAdapters`
+    (Modal/Sheet/Dialog/Animate), `Switch/Checkbox/Slider/Picker/DatePicker/
+    TextArea/Toggle/GestureAdapter`; Swift mirrors including the shared
+    `OverlayContainerAdapter` base update. Missing props stay a no-op (§3.5).
+  - Per-backend sweep tests pin the contract:
+    `adapters/ui-kotlin/.../AccessibilityAdapterTest.kt` (red→green-verified:
+    fails on every adapter with the threading stashed, green with it restored)
+    and `adapters/ui-swift/Tests/FluxUIKitTests/AccessibilityAdapterTests.swift`
+    (FluxUIKit scheme, CI-run).
+  - Adapter contract row added: Appendix F "F2 — Accessibility props"
+    (name-resolved FNV indices, degrade-to-default, per-platform role
+    vocabulary: Kotlin records the role string, Swift maps to
+    `UIAccessibilityTraits`). `scripts/check-stdlib-props.py` exit 0.
+
+### iOS release crash reporter wired at launch + Release compile gate (roadmap §9 Phase 7 / FLUX-035) — `[verified]`
+- **The row's last unwired noun.** The issue's status claimed both halves
+  verified, but the iOS `CrashReporter.install()` had no call site anywhere
+  (proven-undone: grep over `runtimes/ios`), and the reporter lives behind
+  `#if !DEBUG` — which the Debug-only `ios-check` build never compiles, so the
+  release-only code path was compiled by no CI job.
+  - `FluxAppMain.init` now installs the reporter before any runtime work
+    (`#if !DEBUG` guarded — dev telemetry ADR-0040 and release crash reporting
+    never mix); `CrashReporter` gained an `isInstalled` launch-wiring seam so
+    the registration is assertable, and its stale `RELEASE-TODO` header now
+    describes the shipped contract (Android's stale twin refreshed too).
+  - Release-path tests (`runtimes/ios/Tests/CrashReporterReleaseTests.swift`):
+    launch-wiring assertion (fails if the shell stops installing), crash→
+    `FluxError` mapping with stack symbols as source references (the Testing
+    Decision's "test build"), install idempotence. They run under a
+    Release-configuration test build; the Debug gate compiles them out by
+    design — `ios-check.yml` now carries the Release-configuration compile
+    gate (`xcodebuild build -configuration Release`) that machine-compiles
+    the `#if !DEBUG` blocks on every `runtimes/ios` change.
+
 ### Cookbook completion + docs-coverage CI gate (roadmap §10 Phase 8 / FLUX-031) — `[verified]`
 - **FLUX-031's per-primitive cookbook noun, landed as real content, and its
   "CI link-check" Testing Decision, landed as a blocking gate.** The

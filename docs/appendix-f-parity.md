@@ -104,3 +104,17 @@ prop aliases):
 |----------|-----------------------------------|
 | Swift    | `Button(action: {{ … })`          |
 | Kotlin   | `Button(onClick = {{ … })`        |
+
+## F2 — Accessibility props
+`label` / `role` / `focusOrder` are host-render-only a11y props (no wire field;
+FLUX-044). Both kits resolve them by name from the shared FNV-1a prop-index
+space (never positional) and apply them through the adapter contract, missing
+props degrading to default (D14 policy). Every component adapter threads them —
+Text/Button plus all FLUX-037..043 primitives (Stack/Grid/Spacer/SafeArea/
+Toggle, Modal/Sheet/Dialog/Animate, Switch/Checkbox/Slider/Picker/DatePicker/
+TextArea, Gesture). Role decoding differs by platform vocabulary: Kotlin records
+the role string on the view (`accessibilityRole` property); Swift maps it to the
+nearest `UIAccessibilityTraits` (unknown roles fall back to generic `.none`,
+never throw). `focusOrder` surfaces as the focus hint on both kits. Per-backend
+sweep tests pin the contract: `AccessibilityAdapterTest` (Kotlin JVM) and
+`AccessibilityAdapterTests` (Swift, FluxUIKit scheme).

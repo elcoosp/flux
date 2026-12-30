@@ -83,6 +83,8 @@ public final class StackAdapter: FluxAdapter {
         if let gap = new.getFloat(named: "gap") {
             view.fluxRecord(FluxRecordedProp.gap, gap)
         }
+        // FLUX-044: surface host-render-only a11y props onto the native view.
+        applyAccessibility(new, to: view)
     }
 
     public func setChildren(_ children: [AnyObject], on view: UIView) {
@@ -124,6 +126,8 @@ public final class GridAdapter: FluxAdapter {
         // `PROP_GAP` so the host layout reads the same row-major data Compose does.
         view.fluxRecord(FluxRecordedProp.columns, columns)
         view.fluxRecord(FluxRecordedProp.gap, gap)
+        // FLUX-044: surface host-render-only a11y props onto the native view.
+        applyAccessibility(new, to: view)
     }
 
     public func setChildren(_ children: [AnyObject], on view: UIStackView) {
@@ -162,6 +166,8 @@ public final class SpacerAdapter: FluxAdapter {
         // weight the host layout consumes (ADR-0048). No native view mutation is
         // needed for the degraded Spacer beyond hosting the blank.
         view.fluxRecord(FluxRecordedProp.flex, flex)
+        // FLUX-044: surface host-render-only a11y props onto the native view.
+        applyAccessibility(new, to: view)
     }
 
     public func setChildren(_ children: [AnyObject], on view: UIStackView) {
@@ -197,6 +203,8 @@ public final class SafeAreaAdapter: FluxAdapter {
         // edge set. Absent edges means "all edges" (degraded form).
         let edges = new.getString(named: "edges")
         view.fluxRecord(FluxRecordedProp.edges, edges as Any)
+        // FLUX-044: surface host-render-only a11y props onto the native view.
+        applyAccessibility(new, to: view)
     }
 
     public func setChildren(_ children: [AnyObject], on view: UIView) {

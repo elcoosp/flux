@@ -50,6 +50,14 @@ struct FluxRootView: View {
     }
 
     init() {
+        // FLUX-035: register the release-only crash reporter before any runtime
+        // work starts, so a launch-path crash still lands in `lastCrash`. The
+        // Debug gate compiles this out — dev telemetry (ADR-0040) and release
+        // crash reporting never mix. The Release-configuration compile gate in
+        // ios-check.yml machine-verifies this block.
+        #if !DEBUG
+        CrashReporter.shared.install()
+        #endif
         // Seed the standard-library component names so the registry can resolve
         // each primitive's adapter once an Init frame interns them. The dev
         // host starts with an empty graph until the first Init frame arrives.

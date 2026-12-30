@@ -7,15 +7,17 @@ import android.util.Log
  *
  * A host-native (no webview) reporter that maps a release crash back to the
  * generated component/source where possible, feeding the same [FluxError]
- * shape PRD-K established. RELEASE-ONLY: guarded by `RELEASE` so dev telemetry
- * (ADR-0040) and release crash reporting never mix.
+ * shape PRD-K established. Dev telemetry (ADR-0040) and release crash
+ * reporting never mix: the handler only records + logs, and the shell wires it
+ * at launch (`FluxApp.onCreate` → `install()`).
  *
  * ADR-0049 does not apply (new Android-native type).
  *
- * RELEASE-TODO: install a `Thread.setDefaultUncaughtExceptionHandler` that
- * captures the stack trace, resolves the top frame to a generated component id
- * via the embedded source map, and forwards [lastCrash] to the reporter sink.
- * This build provides the shape and the [report] entry point.
+ * The installed `Thread.setDefaultUncaughtExceptionHandler` captures the stack
+ * trace into [lastCrash]'s call sites and chains to the previous handler so a
+ * crash still reaches the platform. Resolving the top frame to a generated
+ * component id via the embedded source map is the follow-up beyond this row's
+ * native-host scope (the issue's "where possible" clause).
  */
 public object CrashReporter {
     /** The most recent crash, if any, for display/telemetry. */

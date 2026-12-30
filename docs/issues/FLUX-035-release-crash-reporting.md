@@ -1,6 +1,15 @@
 ---
 id: FLUX-035
-status: done
+status: done   # verified 2026-12-30: Android wired at FluxApp.onCreate (CrashReporter.install(),
+               # runtimes/android/app/src/main/kotlin/dev/flux/app/FluxApp.kt:14); the iOS half was
+               # authored-but-unwired (no install() call site) and the `#if !DEBUG` release-only
+               # code was compiled by no CI job. Now closed: FluxAppMain.init installs the reporter
+               # at launch (runtimes/ios/Sources/FluxAppMain.swift), CrashReporter gained an
+               # isInstalled launch-wiring seam, the release-path tests live in
+               # runtimes/ios/Tests/CrashReporterReleaseTests.swift (Release-configuration test
+               # builds; the Debug gate compiles them out by design), and ios-check.yml carries the
+               # Release-configuration compile gate that machine-compiles the `#if !DEBUG` blocks
+               # on every runtimes/ios change. Both stale RELEASE-TODO headers refreshed.
 lane: LANE-R
 phase: "Phase 8"
 labels:

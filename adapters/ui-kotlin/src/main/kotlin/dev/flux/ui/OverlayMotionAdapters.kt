@@ -31,6 +31,9 @@ public class ModalAdapter private constructor() : FluxAdapter<FluxNativeView> {
         // id so `bindHandler` can wire it once the native surface lands.
         val onDismiss = props.getHandler(PropsIndex.OVERLAY_ON_DISMISS)
         if (view.getProperty(PROP_ON_DISMISS) != onDismiss) view.setProperty(PROP_ON_DISMISS, onDismiss)
+
+        // FLUX-044: surface host-render-only a11y props to the native view.
+        view.applyAccessibility(props)
     }
 
     override fun setChildren(
@@ -75,6 +78,9 @@ public class SheetAdapter private constructor() : FluxAdapter<FluxNativeView> {
     ) {
         val onDismiss = props.getHandler(PropsIndex.OVERLAY_ON_DISMISS)
         if (view.getProperty(PROP_ON_DISMISS) != onDismiss) view.setProperty(PROP_ON_DISMISS, onDismiss)
+
+        // FLUX-044: surface host-render-only a11y props to the native view.
+        view.applyAccessibility(props)
     }
 
     override fun setChildren(
@@ -117,6 +123,9 @@ public class DialogAdapter private constructor() : FluxAdapter<FluxNativeView> {
     ) {
         val onDismiss = props.getHandler(PropsIndex.OVERLAY_ON_DISMISS)
         if (view.getProperty(PROP_ON_DISMISS) != onDismiss) view.setProperty(PROP_ON_DISMISS, onDismiss)
+
+        // FLUX-044: surface host-render-only a11y props to the native view.
+        view.applyAccessibility(props)
     }
 
     override fun setChildren(
@@ -171,6 +180,9 @@ public class AnimateAdapter private constructor() : FluxAdapter<FluxNativeView> 
         props.getFloat(PropsIndex.ANIMATE_DURATION)?.let { duration ->
             if (view.getProperty(PROP_DURATION) != duration) view.setProperty(PROP_DURATION, duration)
         }
+
+        // FLUX-044: surface host-render-only a11y props to the native view.
+        view.applyAccessibility(props)
     }
 
     override fun setChildren(

@@ -44,6 +44,9 @@ public class GestureAdapter private constructor() : FluxAdapter<FluxNativeView> 
         props.getFloat(PropsIndex.GESTURE_THRESHOLD)?.let { threshold ->
             if (view.getProperty(PROP_THRESHOLD) != threshold) view.setProperty(PROP_THRESHOLD, threshold)
         }
+
+        // FLUX-044: surface host-render-only a11y props to the native view.
+        view.applyAccessibility(props)
     }
 
     override fun setChildren(
