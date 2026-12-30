@@ -1,6 +1,9 @@
 package dev.flux.app
 
 import android.graphics.BitmapFactory
+import android.os.Handler
+import android.os.Looper
+import android.webkit.WebView
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -10,6 +13,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -23,6 +27,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.viewinterop.AndroidView
+import dev.flux.app.native.AndroidWebHostHandle
+import dev.flux.app.native.FluxWebJsBridge
+import dev.flux.app.native.WebHostViews
 import dev.flux.host.media.ImageCache
 import dev.flux.host.shadow.ShadowNode
 import dev.flux.ui.PropsIndex
@@ -193,5 +201,75 @@ internal fun RenderImage(
                     },
             )
         }
+    }
+}
+
+// ── FLUX-048: the WebView escape hatch ───────────────────────────────────────
+
+/** Loads [src] into [webView] — an http(s) URL remotely, other text as html. */
+private fun loadWebHostSrc(
+    webView: WebView,
+    src: String,
+) {
+    val isUrl = src.startsWith("http://") || src.startsWith("https://")
+    if (isUrl) {
+        webView.loadUrl(src)
+    } else {
+        webView.loadData(src, "text/html", "UTF-8")
+    }
+}
+
+/**
+ * Renders a `WebHost` leaf (FLUX-048): a sandboxed [android.webkit.WebView]
+ * mounted through the platform's own [AndroidView] wrapper (AGENTS.md §0.2 —
+ * the sanctioned interop path for framework views). The node's `src` prop feeds
+ * the navigation, and the page posts host-bound messages through
+ * `window.fluxHost.postMessage` — dispatched onto the node's bound `onMessage`
+ * handler via the [onWebMessage] callback. The live webview registers with
+ * [WebHostViews] so the WebView capability ops (`load`/`evaluate`/`sendMessage`)
+ * reach it from the injected native-capability seam.
+ */
+@Composable
+internal fun RenderWebHost(
+    node: ShadowNode,
+    onWebMessage: (UInt, UInt, String) -> Unit,
+) {
+    val props = node.observeProps()
+    val src = props.getString(PropsIndex.WEBVIEW_SRC).orEmpty()
+    val handlerId = props.getHandler(PropsIndex.WEBVIEW_ON_MESSAGE)
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
+    val jsBridge = remember(node.id, handlerId) {
+        FluxWebJsBridge(node.id, handlerId) { nodeId, msgHandlerId, message ->
+            // §3.7: the @JavascriptInterface callback runs on the WebView's
+            // "JavaBridge" thread; hop to the reactive (main) dispatcher before
+            // touching the executor.
+            mainHandler.post { onWebMessage(nodeId, msgHandlerId, message) }
+        }
+    }
+    // The live webview, captured by the factory so the effect below can
+    // register the bridge handle once the view exists.
+    var webView by remember { mutableStateOf<WebView?>(null) }
+    AndroidView(
+        factory = { context ->
+            WebView(context).apply {
+                settings.javaScriptEnabled = true
+                settings.domStorageEnabled = true
+                settings.allowFileAccess = false
+                addJavascriptInterface(jsBridge, "fluxHost")
+                webView = this
+            }
+        },
+        update = { view ->
+            // Keep the JS interface current across hot swaps; the page-side
+            // object refreshes on the next navigation.
+            view.addJavascriptInterface(jsBridge, "fluxHost")
+            loadWebHostSrc(view, src)
+        },
+        onRelease = { view -> view.destroy() },
+    )
+    DisposableEffect(webView, node.id) {
+        val live = webView
+        if (live != null) WebHostViews.register(node.id, AndroidWebHostHandle(live))
+        onDispose { WebHostViews.unregister(node.id) }
     }
 }
