@@ -48,6 +48,15 @@ extension FluxExecutor {
         let kind: UInt8 = bytes.count > 5 ? bytes[5] : 0
         NSLog("[FluxRT] handleFrame: \(bytes.count) bytes, kind=\(kind)")
         #endif
+        // FLUX-062: a DevTools command (`0x11`) rides the same socket as the
+        // tree frames but is NOT one — `FrameDeserializer.decode` rejects it as
+        // an unknown kind, which used to raise a WIRE banner on every debugger
+        // command. Route it to the VM execution gate instead; it can never
+        // touch the shadow tree.
+        if isDebugCommandFrame(bytes) {
+            applyDebugCommand(bytes)
+            return
+        }
         // A `StringInterned` reply (0x08) is irrelevant under local interning —
         // the host never issued an `InternString` request. Drop it so it cannot
         // disturb the live tree; every other frame is decoded + applied below.
