@@ -46,7 +46,10 @@ public protocol NativeCapabilityHost: Sendable {
 /// Real OS behavior lives in `IOSNativeCapabilityHost` (app target).
 struct DevNativeCapabilityHost: NativeCapabilityHost {
     func handles(_ capId: UInt32, _ methodId: UInt16) -> Bool {
-        (6...11).contains(capId)
+        (6...11).contains(capId) ||
+            // FLUX-048: the WebView bridge ops echo headlessly (load → signal 82,
+            // evaluate → the dispatched script, sendMessage → posted).
+            (capId == 12 && (1...3).contains(methodId))
     }
 
     func call(
@@ -157,6 +160,31 @@ struct DevNativeCapabilityHost: NativeCapabilityHost {
                 // Sensors.read (11,1): dev returns an empty record.
                 let id = signals.allocateCell()
                 signals.write(id, .record([]))
+                return id
+            default:
+                throw VmError.typeMismatch(offset: 0)
+            }
+        case 12:
+            // FLUX-048 WebView escape hatch: deterministic dev-safe echoes — the
+            // headless dev host has no web content. `load` keeps the historical
+            // signal-82 contract; `evaluate` surfaces the exact dispatched script
+            // as the result; `sendMessage` resolves posted=true.
+            switch methodId {
+            case 1:
+                signals.write(82, argument)
+                return 82
+            case 2:
+                guard case let .record(fields) = argument,
+                      let first = fields.first,
+                      case let .str(scriptId) = first.value else {
+                    throw VmError.typeMismatch(offset: 0)
+                }
+                let id = signals.allocateCell()
+                signals.write(id, .str(scriptId))
+                return id
+            case 3:
+                let id = signals.allocateCell()
+                signals.write(id, .bool(true))
                 return id
             default:
                 throw VmError.typeMismatch(offset: 0)
