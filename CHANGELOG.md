@@ -8,6 +8,29 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Cookbook completion + docs-coverage CI gate (roadmap §10 Phase 8 / FLUX-031) — `[verified]`
+- **FLUX-031's per-primitive cookbook noun, landed as real content, and its
+  "CI link-check" Testing Decision, landed as a blocking gate.** The
+  getting-started guide shipped in August 2026, but the cookbook held only 8
+  of the 27 stdlib primitive pages the checker derives from `stdlib/*.flux`
+  (proven-undone: `check-docs-coverage.ts` listed 19 missing slugs, and its
+  `check:coverage` script was wired into no workflow).
+  - 19 new pages under `website/src/content/docs/guides/cookbook/` —
+    `animate`, `checkbox`, `datepicker`, `dialog`, `gesture`, `grid`, `icon`,
+    `modal`, `picker`, `safearea`, `scrollview`, `sheet`, `slider`, `spacer`,
+    `stack`, `switch`, `textarea`, `toggle`, `webhost` — each carrying the
+    compo's real prop contract transcribed from its `stdlib/*.flux`
+    signature, a minimal example, and the dev/release native mapping. The
+    cookbook is now 27/27.
+  - `website-check.yml` now runs `test:coverage` + `check:coverage` as
+    blocking steps (cookbook coverage + FluxError-section coverage +
+    relative-link check) — the FLUX-031 gate, previously a script no CI
+    workflow invoked.
+  - Workflow comment drift fixed: the website-check header/step comments
+    cited FLUX-093 (the Icon row) for FLUX-092's i18n gate.
+  - Verified locally: `node scripts/check-docs-coverage.ts` → `OK (cookbook +
+    FluxError + links)`.
+
 ### Stdlib `Icon` primitive — vector, themed (roadmap §4 Phase 2 / FLUX-093) — `[verified]`
 - **The one Phase-2 media noun no ledger row ever covered.** The roadmap's
   "Media & input" bullet lists `Icon` (vector, themed) beside `Image`; the
