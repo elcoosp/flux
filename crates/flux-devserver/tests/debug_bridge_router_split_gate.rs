@@ -89,7 +89,7 @@ fn crate_root_seam_still_exports_the_bridge_vocabulary() {
     assert_eq!(DEFAULT_DEVTOOLS_PORT, 7333);
     let _core: fn(
         flux_devserver::SourceMap,
-        tokio::sync::mpsc::Sender<flux_ir_serde::DebugCommand>,
+        tokio::sync::mpsc::Sender<flux_ir_serde::DebugCommandFrame>,
     ) -> DevToolsRouter = DevToolsRouter::new;
 }
 
@@ -110,14 +110,25 @@ fn routing_core_fans_out_and_forwards_through_the_real_seam() {
     let batch = router.replay_last();
     assert_eq!(batch.len(), 1, "snapshot-on-connect must cache the batch");
 
-    let forwarded = router.route_command(flux_ir_serde::DebugCommand::Pause);
+    let forwarded = router.route_command(flux_ir_serde::DebugCommandFrame::new(
+        7,
+        flux_ir_serde::DebugCommand::Pause,
+    ));
     assert!(forwarded, "a live host channel must accept the command");
-    assert!(host_rx.try_recv().is_ok(), "the host channel must carry it");
+    let relayed = host_rx.try_recv().expect("the host channel must carry it");
+    assert_eq!(
+        relayed.command_id, 7,
+        "the echo command_id must travel with the frame (FLUX-062)"
+    );
+    assert_eq!(relayed.command, flux_ir_serde::DebugCommand::Pause);
 
     drop(host_rx);
     let dead = DevToolsRouter::new(SourceMap::default(), tokio::sync::mpsc::channel(1).0);
     assert!(
-        !dead.route_command(flux_ir_serde::DebugCommand::Resume),
+        !dead.route_command(flux_ir_serde::DebugCommandFrame::new(
+            8,
+            flux_ir_serde::DebugCommand::Resume,
+        )),
         "a dropped host channel must report the command as not forwarded"
     );
     let _ = sub.try_recv().expect("subscriber must receive the event");
