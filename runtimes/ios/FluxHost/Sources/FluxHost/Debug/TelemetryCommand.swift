@@ -7,7 +7,7 @@
 import Foundation
 
 /// A control command sent DevTools → host (Appendix D §D.12 §2.3).
-public enum DebugCommand {
+public enum DebugCommand: Equatable, Sendable {
     case pause
     case resume
     case step
@@ -38,5 +38,22 @@ public enum DebugCommand {
         data.append(contentsOf: UInt16(payload.count).bytesLE())
         data.append(payload)
         return data
+    }
+}
+
+
+/// A decoded `DebugCommand` frame (Appendix D §D.12, kind `0x11`, ADR-0039):
+/// the command plus the echo `command_id` the DevTools client minted. The id
+/// travels with the command so a future host reply can echo it verbatim; the
+/// v1 wire contract defines no ack frame (FLUX-062).
+public struct DebugCommandFrame: Equatable, Sendable {
+    /// Monotonic command identifier minted by the DevTools client.
+    public let commandId: UInt32
+    /// The decoded command.
+    public let command: DebugCommand
+
+    public init(commandId: UInt32, command: DebugCommand) {
+        self.commandId = commandId
+        self.command = command
     }
 }
