@@ -35,7 +35,7 @@ public class WebViewAdapter private constructor() : FluxAdapter<FluxNativeView> 
         // hashed the string on every `update` — every adapter-visible keystroke
         // re-hashed the same constant. The index is deterministic (FNV-1a of
         // the ASCII bytes), so compute it once per class load.
-        val src = props.getString(WEBVIEW_SRC)
+        val src = props.getString(PropsIndex.WEBVIEW_SRC)
         if (src.isNullOrEmpty()) {
             // A missing/empty `src` clears the source so the host hides the view.
             if (view.getProperty(PROP_SRC) != null) view.setProperty(PROP_SRC, null)
@@ -61,12 +61,24 @@ public class WebViewAdapter private constructor() : FluxAdapter<FluxNativeView> 
         executor: WeakReference<FluxExecutor>,
         nodeId: UInt,
     ) {
-        // WebHost has no handlers in the MLP.
+        // FLUX-048: the `onMessage` message-bridge callback. The adapter only
+        // records the handler identity (the unified-tier contract); the host
+        // renderer dispatches a HandlerEvent with the message payload when the
+        // page posts to the bridge, exactly like the kit's other handlers.
+        val handlerId = props.getHandler(PropsIndex.WEBVIEW_ON_MESSAGE)
+        view.setProperty(PROP_ON_MESSAGE_HANDLER, handlerId)
+        view.setProperty(PROP_EXECUTOR, executor)
+        // Store the node identity so a host that constructs a HandlerEvent
+        // from the view's properties can stamp the correct nodeId (matches
+        // Swift HandlerTarget.nodeId).
+        view.setProperty(FluxNativeView.PROP_NODE_ID, nodeId)
     }
 
     override fun destroy(view: FluxNativeView) {
         view.setProperty(PROP_SRC, null)
         view.setProperty(PROP_HAS_SRC, false)
+        view.setProperty(PROP_ON_MESSAGE_HANDLER, 0u)
+        view.setProperty(PROP_EXECUTOR, null)
         view.clearChildren()
     }
 
@@ -79,9 +91,11 @@ public class WebViewAdapter private constructor() : FluxAdapter<FluxNativeView> 
 
         const val PROP_SRC = "webSrc"
         const val PROP_HAS_SRC = "hasWebSrc"
+        const val PROP_ON_MESSAGE_HANDLER = "onMessageHandler"
+        const val PROP_EXECUTOR = "onMessageExecutor"
 
-        /// FNV-1a-derived prop index for the "src" prop, computed once at
-        /// class load instead of per update (audit §11).
-        val WEBVIEW_SRC: UShort = PropsIndex.propIndexForName("src")
+        /// FNV-1a-derived prop index for the "src" prop, hoisted once at class
+        /// load instead of per update (audit §11) — defined in `PropsIndex`.
+        val WEBVIEW_SRC: UShort = PropsIndex.WEBVIEW_SRC
     }
 }
