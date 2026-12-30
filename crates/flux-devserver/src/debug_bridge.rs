@@ -93,9 +93,11 @@ pub fn enrich(event: &TelemetryEvent, map: &SourceMap) -> EnrichedTelemetryEvent
 /// `DevToolsRouter` is the pure routing core: telemetry from the host is
 /// enriched and broadcast to every subscribed DevTools client; commands from a
 /// DevTools client are forwarded to the host. It holds no network state, so it
-/// is unit-tested directly. A separate channel carries [`HostAnnounceFrame`]s so
-/// the DevTools UI learns which device is streaming (the server learns this from
-/// the host `Hello` and re-broadcasts it to every connected DevTools client).
+/// is unit-tested directly. A separate channel carries
+/// [`TaggedHostAnnounceFrame`]s so the DevTools UI learns which device is
+/// streaming (the server learns this from the host `Hello` and re-broadcasts
+/// it, tagged with the connection's server-assigned id per ADR-0062, to every
+/// connected DevTools client).
 mod router;
 
 /// The WebSocket accept loop (the bridge's only I/O path); split from
