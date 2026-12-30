@@ -8,6 +8,53 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Native-module escape hatch wired end-to-end: user-declared capability → derived user-band ids → real wrapper on both hosts (FLUX-046) — `[verified]`
+- **The row's user-facing nouns, landed as working code.** The prior `done`
+  claim covered the framework `NativeModule` (13,1) recording body and the
+  permission gate — but the actual user story was dead at the type checker
+  (proven-undone: a project declaring `capability Notes { fn add(note:
+  String) -> Bool }` and calling `Notes.add` faulted with `unbound name` —
+  only the prelude-seeded framework names resolved), the lowering fell back to
+  a blake3 id no host could precompute (so a user module could never register
+  to receive the call), `derive_capability_id`/`derive_method_id` had zero
+  non-test callers, the registration guide had been deleted (`6cc81cdb`),
+  both hosts' "native module" bodies only recorded the request into signal 83
+  (no real side effect anywhere), and no reference wrapper or example existed.
+  - **Checker:** user-declared capability names now bind in the project
+    environment (`collect_adts` seeds the same opaque `Named` binding the
+    prelude uses for framework names), so `Notes.add(...)` type-checks
+    (`crates/flux-types/src/checker/generics.rs`).
+  - **Lowering:** names outside the frozen `CAPABILITY_IDL` manifest resolve
+    through `derive_capability_id`/`derive_method_id` (FNV-1a masked into the
+    reserved `[0x1000, 0x2000)` user band) instead of blake3, so server +
+    Kotlin + Swift hosts agree on the wire bytes by deriving from the same
+    names (`crates/flux-ir/src/lower/bytecode/capability.rs`; fixture vectors
+    `Notes`→`0x1B6A`, `add`→`0x1274` pinned in all three layers' tests).
+  - **Gate:** every user-band id requires the explicit `.native` grant
+    (`required_permission` user-band arm in Rust + Kotlin `Permission.kt` +
+    Swift `Permission.swift`) — deny-by-default, `CAPABILITY_DENIED` typed
+    error preserved.
+  - **Hosts:** the reference wrapper (`NotesModule.kt` / `NotesModule.swift`)
+    wraps the REAL platform file SDK (an append to `flux-notes.jsonl` under
+    the app's filesDir/Documents) and registers under the derived ids; the
+    app shells wire it (`FluxSession.Factory(notesModule:)` /
+    `FluxAppMain`), and both Hello handshakes advertise registered user
+    modules so the server's `is_satisfied` check accepts them.
+  - **Tests:** Kotlin `UserCapabilityIdsTest`/`UserCapabilityNotesModuleTest`
+    (derivation vectors, real-file side effect across instances, VM-level
+    dispatch + denied grant, Hello advertisement), Swift
+    `FluxHostTests/UserCapabilityTests.swift` (same vectors + contracts;
+    CI-run via xcodebuild), Rust
+    `crates/flux-vm-ref/tests/user_capability_dispatch.rs` (oracle dispatch
+    under the derived id), `crates/flux-devserver/tests/
+    user_capability_end_to_end.rs` (pipeline acceptance incl. the shipped
+    example).
+  - **Guide + example:** the host-side registration guide is re-authored at
+    the durable home (`flux-docs/src/content/docs/guides/native-modules.mdx`,
+    with the `fr` locale mirror) covering declaration, derivation, both-host
+    registration, the gate, and the ADR-0028 interning boundary; the user
+    half ships as `examples/native-notes`.
+
 ### Accessibility props threaded through every FLUX-037..043 adapter (roadmap §4 Phase 2 / FLUX-044) — `[verified]`
 - **The row's adapter-contract noun, re-opened and re-closed with evidence.**
   The accessors existed (`Props.getAccessibilityLabel/Role/FocusOrder`,
