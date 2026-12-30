@@ -37,6 +37,8 @@
 //!   [`EnrichedTelemetryFrame`]).
 //! - [`host_announce`] — the `0x12` device-identity frame
 //!   ([`HostAnnounceFrame`]).
+//! - [`tagged`] — the FLUX-061 multi-device tagged frames ([`TaggedTelemetryFrame`]
+//!   `0x13`, [`TaggedHostAnnounceFrame`] `0x14`; ADR-0062).
 //! - [`debug_command`] — the `0x11` control frame ([`DebugCommand`],
 //!   [`DebugCommandFrame`]).
 //! - [`enriched`] / [`enriched_codec`] — the span-enriched event union
@@ -55,6 +57,7 @@ mod event;
 mod event_codec;
 mod frame;
 mod host_announce;
+mod tagged;
 #[cfg(test)]
 mod tests;
 
@@ -65,6 +68,7 @@ pub use enriched::EnrichedTelemetryEvent;
 pub use event::TelemetryEvent;
 pub use frame::{EnrichedTelemetryFrame, TelemetryFrame};
 pub use host_announce::HostAnnounceFrame;
+pub use tagged::{TaggedHostAnnounceFrame, TaggedTelemetryFrame};
 
 pub use core::Rect;
 use flux_syntax::Value;
@@ -78,6 +82,21 @@ pub const FRAME_DEBUG_COMMAND: u8 = 0x11;
 /// handshake so the DevTools UI can show *which* device is being debugged
 /// (e.g. an iOS Simulator vs an Android phone).
 pub const FRAME_HOST_ANNOUNCE: u8 = 0x12;
+/// `frame_type` byte for the tagged telemetry batch (Server → DevTools,
+/// ADR-0062 / FLUX-061). The enriched `0x10` payload tagged with the
+/// server-assigned `host_id` of the connection that produced it, so a
+/// DevTools client can attribute events across simultaneously streaming
+/// hosts.
+pub const FRAME_TAGGED_TELEMETRY: u8 = 0x13;
+/// `frame_type` byte for the tagged host-announce (Server → DevTools,
+/// ADR-0062 / FLUX-061). The `0x12` identity payload tagged with the same
+/// server-assigned `host_id` the telemetry frames carry.
+pub const FRAME_HOST_ANNOUNCE_TAGGED: u8 = 0x14;
+/// The `host_id` stamped on ADR-0062 tagged telemetry that arrives with no
+/// host identity attached (e.g. server-originated perf records). A DevTools
+/// client routes `0`-tagged events to its active session, mirroring the
+/// legacy untagged path; a live server never assigns id `0` to a connection.
+pub const UNTAGGED_HOST_ID: u32 = 0;
 
 /// The 16 VM registers (r0–r15) captured in a [`TelemetryEvent::VmStep`].
 ///
