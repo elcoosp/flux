@@ -198,6 +198,23 @@ pub fn collect_adts(env: &mut Env, ast: &Ast, supply: &mut Supply) {
                     Binding::Mono(TcType::Fn(param_tys, Box::new(ret_ty))),
                 );
             }
+            Decl::Capability(cap) => {
+                // FLUX-046: a user-declared capability binds its name so the
+                // escape hatch's `.flux` half works — `Notes.add(...)` must
+                // type-check exactly like the prelude-seeded framework names
+                // (`Camera.takePicture()`). The binding is the same opaque
+                // `Named` type the prelude seeds; the capability's methods are
+                // resolved permissively (the host registry owns the bodies),
+                // and the call lowers to the shared user-band id via
+                // `derive_capability_id` (AGENTS.md §3.4).
+                env.insert(
+                    cap.name.name.clone(),
+                    Binding::Poly(crate::Scheme {
+                        vars: Vec::new(),
+                        ty: TcType::Named(cap.name.name.clone(), Vec::new()),
+                    }),
+                );
+            }
             _ => {}
         }
     }
