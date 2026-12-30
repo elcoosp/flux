@@ -133,6 +133,7 @@ fn state_machine_round_trip_is_unchanged_through_the_split() {
     assert_eq!(state.host_keys().len(), 2);
     let android = state
         .session_state(&HostKey {
+            id: None,
             platform: "android".into(),
             device: "Pixel 8".into(),
         })
