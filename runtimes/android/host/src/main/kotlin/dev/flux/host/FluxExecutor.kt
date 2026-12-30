@@ -175,8 +175,7 @@ public class FluxExecutor(
     public var asyncResolver: AsyncResolver =
         makeHttpResolver(httpRequests, httpTransport, stringResolver)
 
-    /** The scope all stateful work runs on ([reactiveDispatcher]); built from it. */
-    private val reactiveScope: CoroutineScope = CoroutineScope(SupervisorJob() + reactiveDispatcher.dispatcher)
+    internal val reactiveScope: CoroutineScope = CoroutineScope(SupervisorJob() + reactiveDispatcher.dispatcher) // FLUX-062: internal for the debug glue
 
     /** Wraps this executor for the adapter kit's [WeakReference] boundary. */
     public fun asKitExecutor(): KitExecutor = this
@@ -218,6 +217,7 @@ public class FluxExecutor(
         handlerId: UInt,
         payload: FluxValue = FluxValue.NullVal,
     ) {
+        if (dispatchDebugAware(handlerId, payload)) return // FLUX-062: park when a debugger is attached
         val closure = closureFor(handlerId) ?: return
         val result =
             if (closure.instructions.isNotEmpty()) {
