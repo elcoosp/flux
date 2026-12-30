@@ -31,6 +31,11 @@ public object FrameDeserializer {
     /** Little-endian magic FLUX (Appendix D §D.1). */
     public const val MAGIC: UInt = 0x465C5558u
 
+    /** The `Server → Host` DevTools command frame kind (`0x11`, ADR-0039 /
+     * FLUX-062), routed through [deserializeDebugCommand] instead of the
+     * tree-frame `deserialize` dispatch. */
+    public const val FRAME_DEBUG_COMMAND: UByte = 0x11u
+
     /** The wire protocol version this host implements. A frame whose version
      * byte differs is rejected fail-closed (FLUX-050 / ADR-0056): an old host
      * must never silently mis-decode a newer server's frames, and a new host
@@ -49,8 +54,10 @@ public object FrameDeserializer {
      * prefixes from u16 to u32 in v3; v2 is retained for the decoder's
      * fallback path (the `FrameBuilder` test helper and the committed
      * v2 wire fixtures exercise it). Any other version is rejected
-     * fail-closed (FLUX-050 / ADR-0056). */
-    private val SUPPORTED_VERSIONS: Set<UByte> = setOf(0x02u, 0x03u)
+     * fail-closed (FLUX-050 / ADR-0056). `internal` so the per-kind
+     * sibling modules validate their own raw-byte entry points too
+     * (`FrameDeserializerDebug`). */
+    internal val SUPPORTED_VERSIONS: Set<UByte> = setOf(0x02u, 0x03u)
 
     /** FluxFrame kind constants mirroring crates/flux-ir-serde/src/frame.rs. */
     private const val FRAME_INIT: UByte = 0x02u
