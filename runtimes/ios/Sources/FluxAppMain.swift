@@ -76,7 +76,20 @@ struct FluxRootView: View {
         // instead of the dev-safe echoes. The Foundation-only `FluxHost` core stays
         // pure; the real bodies live in the app target's `IOSNativeCapabilityHost`.
         CapabilityRegistry.realNativeHost = IOSNativeCapabilityHost(table: table)
-        let runtime = FluxExecutor(graph: SignalGraph(), registry: registry)
+        // FLUX-046: register the reference user-capability wrapper over the
+        // real file SDK (the app's Documents directory). Its derived
+        // user-band ids resolve here, and its (name, id, methods) triple is
+        // advertised in the Hello handshake below so the server's
+        // `is_satisfied` check accepts a user-declared
+        // `capability Notes { ... }` from the project.
+        let notes = NotesModule(
+            directory: FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        )
+        let runtime = FluxExecutor(
+            graph: SignalGraph(),
+            registry: registry,
+            userModuleEntries: notes.registryEntries()
+        )
         let connection = HostConnectionState()
         // Dev server endpoint. Resolution order:
         //   1. `FLUX_WS_URL` launch environment variable (lets a simulator or
@@ -101,7 +114,10 @@ struct FluxRootView: View {
             )
             wsUrl = URL(string: "ws://127.0.0.1:7331")!
         }
-        let transport = FluxWebSocketTransport(url: wsUrl)
+        let transport = FluxWebSocketTransport(
+            url: wsUrl,
+            userModules: [notes.advertised()]
+        )
         _executor = State(initialValue: runtime)
         _connection = StateObject(wrappedValue: connection)
         _transport = State(initialValue: transport)
