@@ -72,6 +72,19 @@ public class CapabilityRegistry(
         methodId: UShort,
     ): CapabilityImpl? = handlers[CapabilityKey(capId, methodId)]
 
+    /**
+     * Registers FLUX-046 user-capability entries on top of this registry
+     * (last-wins, mirroring [fromEntries]). This is the host half of the
+     * native-module escape hatch: a user module registers its
+     * [UserCapabilities-derived][dev.flux.host.vm.deriveCapabilityId]
+     * `(capId, methodId)` keys here, and the compiler's user-band `CALL_CAP`
+     * ids land on exactly those keys.
+     */
+    public fun withEntries(
+        entries: Iterable<Pair<CapabilityKey, CapabilityImpl>>,
+    ): CapabilityRegistry =
+        fromEntries(handlers.entries.map { (key, impl) -> key to impl } + entries)
+
     public companion object {
         /** The oracle-faithful default table (no `Storage`/`Camera` state). */
         public fun default(): CapabilityRegistry =
