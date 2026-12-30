@@ -35,10 +35,21 @@ public final class FluxWebSocketTransport: FluxTransport {
     /// Seconds between reconnect attempts (FR-017: retry every 1 second).
     private let retryInterval: TimeInterval = 1.0
 
+    /// The FLUX-046 user-capability modules this build registered; each is
+    /// appended to the Hello handshake's advertised capability table so the
+    /// server's `is_satisfied` check can match a user-declared
+    /// `capability Notes { ... }` against what the host resolves.
+    private let userModules: [(String, UInt32, [String])]
+
     /// Creates a transport for [url] (e.g. `ws://127.0.0.1:9001`).
-    public init(url: URL, session: URLSession = .shared) {
+    public init(
+        url: URL,
+        session: URLSession = .shared,
+        userModules: [(String, UInt32, [String])] = []
+    ) {
         self.url = url
         self.session = session
+        self.userModules = userModules
     }
 
     public func connect() {
@@ -58,7 +69,8 @@ public final class FluxWebSocketTransport: FluxTransport {
         let hello = HelloFrame.bytes(
             platform: "ios",
             device: UIDevice.current.model,
-            token: devToken
+            token: devToken,
+            userModules: userModules
         )
         task.send(.data(hello)) { [weak self] error in
             if let error {
