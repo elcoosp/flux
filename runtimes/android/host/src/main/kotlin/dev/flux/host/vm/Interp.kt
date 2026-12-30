@@ -2,6 +2,7 @@ package dev.flux.host.vm
 
 import dev.flux.host.vm.FluxBytecodeVM.RunResult
 import dev.flux.host.vm.FluxBytecodeVM.SuspendState
+import dev.flux.host.vm.debug.DebugControl
 import dev.flux.host.vm.debug.TelemetryBridge
 import dev.flux.host.vm.debug.TelemetryEvent
 
@@ -12,6 +13,13 @@ import dev.flux.host.vm.debug.TelemetryEvent
  * [FluxBytecodeVM.resume] all funnel into, plus the per-dispatch allocation
  * counter it threads through every instruction.
  */
+
+/**
+ * The [SuspendState.futureReg] value of a DevTools debug suspension (FLUX-062):
+ * no register holds a future there, and the executor's AWAIT settle path never
+ * reads it because it parks `debug` states instead.
+ */
+internal const val AWAIT_NO_FUTURE_REG: Int = -1
 
 /**
  * Runs [program] from [startIndex] until `HALT` or `AWAIT`. The `AWAIT` opcode
@@ -41,6 +49,14 @@ internal fun execTail(
     while (ipIndex < program.size) {
         val instr = program[ipIndex]
         if (instr.opcode == Opcode.HALT) break
+        // DevTools gate (FLUX-062): a paused/breakpoint run suspends BEFORE
+        // executing, so the debugger observes the exact instruction boundary
+        // it stopped at (zero cost when no debugger attached: one boolean read).
+        if (DebugControl.suspendBefore(instr.offset)) {
+            return RunResult.Suspended(
+                suspendAt(program, ipIndex, regs, gas, signals, AWAIT_NO_FUTURE_REG, debug = true),
+            )
+        }
         if (gas == 0u) return RunResult.Fault(VmErrorKind.GAS_EXHAUSTED, instr.offset)
         gas -= 1u
         regs[15] = FluxValue.IntVal(gas.toLong())
@@ -66,6 +82,13 @@ internal fun execTail(
                 is StepResult.Suspend -> return suspendAt(program, result, regs, gas, signals)
             }
         emitStepTelemetry(instr, regs, gas)
+        // DevTools gate (FLUX-062): a `Step` runs exactly this one instruction,
+        // then pauses at the next boundary.
+        if (DebugControl.suspendAfterStep()) {
+            return RunResult.Suspended(
+                suspendAt(program, ipIndex, regs, gas, signals, AWAIT_NO_FUTURE_REG, debug = true),
+            )
+        }
     }
 
     return RunResult.Halt(VmOutcome(signals.snapshot(), regs, FluxBytecodeVM.ENTRY_GAS - gas))
@@ -80,14 +103,34 @@ private fun suspendAt(
     signals: SignalStore,
 ): RunResult.Suspended =
     RunResult.Suspended(
-        SuspendState(
-            program = stateProgram(program),
-            resumeIndex = suspend.resumeIndex,
-            registers = regs.copyOf(),
-            gasRemaining = gas,
-            signals = signals.snapshot(),
-            futureReg = suspend.futureReg,
-        ),
+        suspendAt(program, suspend.resumeIndex, regs, gas, signals, suspend.futureReg, debug = false),
+    )
+
+/**
+ * Assembles a [SuspendState] at [resumeIndex]. A `debug` suspend is a DevTools
+ * pause/step/breakpoint boundary (FLUX-062), not an `AWAIT`: the executor parks
+ * it instead of resolving a future ([futureReg] is [AWAIT_NO_FUTURE_REG] there),
+ * and resuming it re-enters with the captured register file untouched (the
+ * caller passes `state.registers[0]` back as the resume value so `r0` is
+ * preserved bit-for-bit).
+ */
+internal fun suspendAt(
+    program: List<Instruction>,
+    resumeIndex: Int,
+    regs: Array<FluxValue>,
+    gas: UInt,
+    signals: SignalStore,
+    futureReg: Int,
+    debug: Boolean,
+): SuspendState =
+    SuspendState(
+        program = stateProgram(program),
+        resumeIndex = resumeIndex,
+        registers = regs.copyOf(),
+        gasRemaining = gas,
+        signals = signals.snapshot(),
+        futureReg = futureReg,
+        debug = debug,
     )
 
 /** Per-step telemetry (FLUX-059 pipeline): one `VmStep` event when a sink is attached. */
