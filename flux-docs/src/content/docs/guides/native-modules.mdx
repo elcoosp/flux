@@ -1,0 +1,135 @@
+---
+title: Wrap a native SDK as a capability
+description: Declare a user capability in .flux, register the host wrapper on Android and iOS with deterministic derived ids, and keep the permission gate fail-closed.
+type: how-to
+sidebar:
+  order: 12
+---
+
+import { Aside, Code } from '@astrojs/starlight/components';
+
+The framework capabilities (`Camera`, `Storage`, `WebView`, …) are a vetted,
+hand-assigned table. When you need to call a native SDK that no built-in
+capability covers, the **native-module escape hatch** lets your project declare
+its own capability, register a wrapper on both hosts, and keep every dispatch
+behind the same permission gate the framework capabilities use. The reference
+app is [`examples/native-notes`](https://github.com/elcoosp/flux/tree/main/examples/native-notes)
+and the shipped wrapper is the `Notes` module (`NotesModule.kt` /
+`NotesModule.swift`).
+
+## Declare the capability in `.flux`
+
+Declare the capability in any project file, with the methods your wrapper
+implements. The name must **not** collide with a framework capability:
+
+```flux
+capability Notes {
+    fn add(note: String) -> Bool
+}
+```
+
+The declared name binds in your project's environment, so `Notes.add("sticky
+note")` type-checks and lowers to a `CALL_CAP` whose `(cap_id, method_id)` the
+compiler derives from the names — see the next section.
+
+## How the ids stay deterministic
+
+Framework ids are the small sequential values `1..=15` of the frozen manifest.
+A user capability's ids are **derived from its names** with FNV-1a, masked into
+the reserved band `[0x1000, 0x2000)`:
+
+| Derivation | Input | Value |
+| --- | --- | --- |
+| `deriveCapabilityId("Notes")` | capability name | `0x1B6A` |
+| `deriveMethodId("add")` | method name | `0x1274` |
+
+Every layer computes the same bytes: the compiler's lowerer, the Kotlin host
+(`UserCapabilities.kt`), the iOS host (`UserCapabilityIds.swift`), and the Rust
+oracle. All three layers pin the same fixture vectors in their tests — if any
+one drifts, all three fail together. Never hand-assign a user id; derive it.
+
+<Aside type="caution">
+A user-band id is gated by the `.native` permission on every host. A denied
+grant faults as `CAPABILITY_DENIED` (the typed red-banner error) — the escape
+hatch never bypasses the gate.
+</Aside>
+
+## Register the wrapper on Android
+
+The wrapper performs the real side effect. The shipped reference wraps the
+platform file SDK — an append to `flux-notes.jsonl` inside the app's `filesDir`
+(`NotesModule.kt`); the same shape wraps any SDK: derive the ids, implement the
+methods, expose the registry entries and the Hello advertisement:
+
+```kotlin
+class NotesModule(private val dir: File) {
+    val capabilityId: UInt get() = deriveCapabilityId("Notes")
+    fun methodId(method: String): UShort = deriveMethodId(method)
+    fun add(noteId: UInt): Boolean { /* real java.io append */ }
+    fun registryEntries(): List<Pair<CapabilityKey, CapabilityImpl>>
+    fun advertised(): Triple<String, UInt, List<String>>
+}
+```
+
+Register it in the session so both the registry and the handshake see it:
+
+```kotlin
+FluxSession.Factory(
+    wsUrl,
+    nativeHost = AndroidNativeCapabilityHost(this),
+    notesModule = NotesModule(this.filesDir),
+)
+```
+
+`FluxSession` appends `notesModule.registryEntries()` to the capability
+registry (`CapabilityRegistry.withEntries`) and passes
+`notesModule.advertised()` to `OkHttpTransport`, which appends the triple to
+the `Hello` frame — that is what lets the dev server's `is_satisfied` check
+accept the declared capability.
+
+## Register the wrapper on iOS
+
+The iOS reference wrapper is `NotesModule.swift` (an append to
+`flux-notes.jsonl` in the app's Documents directory). Wire it in
+`FluxAppMain.swift`:
+
+```swift
+let notes = NotesModule(
+    directory: FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+)
+let runtime = FluxExecutor(
+    graph: SignalGraph(),
+    registry: registry,
+    userModuleEntries: notes.registryEntries()
+)
+let transport = FluxWebSocketTransport(url: wsUrl, userModules: [notes.advertised()])
+```
+
+## The permission gate
+
+Every id in the user band requires the `.native` grant (`PermissionKind
+.NativeModule` on both hosts). Grant it through the host's normal permission
+system — on Android, `ContextCompat.checkSelfPermission` for the modules your
+build allow-lists; the app shell owns the grant, the `.flux` patch can never
+request one. A denied grant faults as `CAPABILITY_DENIED` before the wrapper
+runs, and no side effect happens.
+
+## String arguments arrive interned
+
+Capability arguments travel the wire as values: a `.flux` string arrives as a
+`StringId` (the interned table id, ADR-0028), not raw text. The reference
+wrapper therefore persists `{"note_id": <id>}` — a real, deterministic record of
+what the call transported. Resolving the id to text is the adapter layer's job
+(the frame string table lives there); a wrapper that needs the text resolves it
+through the same table the adapters receive per frame.
+
+## Test the end-to-end path
+
+The row's acceptance is pinned by tests that assert the REAL side effect on
+both hosts — write through the wrapper, then read the file back through a
+freshly constructed instance:
+
+- Kotlin: `UserCapabilityIdsTest` + `UserCapabilityNotesModuleTest` (dispatch
+  under the derived id, denied grant faults, Hello advertisement).
+- Swift: `UserCapabilityTests.swift` (same vectors, same contracts).
+- Rust oracle: `crates/flux-vm-ref/tests/user_capability_dispatch.rs`.
