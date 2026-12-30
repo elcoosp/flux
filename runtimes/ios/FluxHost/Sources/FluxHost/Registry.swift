@@ -200,13 +200,6 @@ public final class CapabilityRegistry: @unchecked Sendable {
                 signals.write(92, .null)
                 return 92
             }),
-            (12, 1, { _, _, arg, signals in
-                // WebView.load(src) (FLUX-048): record the requested `src` into
-                // signal 82 so the UI kit can mount a sandboxed WKWebView; no OS
-                // permission required (PermissionKind.none).
-                signals.write(82, arg)
-                return 82
-            }),
             (13, 1, { _, _, arg, signals in
                 // NativeModule.invoke(name, method, args) (FLUX-046): record the
                 // requested SDK call into signal 83; gated by PermissionKind.nativeModule
@@ -228,16 +221,18 @@ public final class CapabilityRegistry: @unchecked Sendable {
     }
 
     /// FLUX-045 — the six concrete native capabilities (PRD-Q deferred set), ids
-    /// 6..=11, returned as `(capId, methodId, impl)` triples. Each delegates to the
-    /// injected `NativeCapabilityHost` (defaults to `DevNativeCapabilityHost` for
-    /// dev/test; the app shell supplies `IOSNativeCapabilityHost` with real OS
-    /// calls). This keeps the Foundation-only `FluxHost` core free of UIKit
-    /// imports while the real device frameworks live in the app target.
+    /// 6..=11, plus the FLUX-048 WebView bridge ops (cap 12, `load` / `evaluate`
+    /// / `sendMessage`), returned as `(capId, methodId, impl)` triples. Each
+    /// delegates to the injected `NativeCapabilityHost` (defaults to
+    /// `DevNativeCapabilityHost` for dev/test; the app shell supplies
+    /// `IOSNativeCapabilityHost` with real OS calls). This keeps the
+    /// Foundation-only `FluxHost` core free of UIKit imports while the real
+    /// device frameworks live in the app target.
     private static func concreteCapabilityEntries(
         nativeHost: any NativeCapabilityHost
     ) -> [(UInt32, UInt16, CapabilityImpl)] {
         var entries: [(UInt32, UInt16, CapabilityImpl)] = []
-        for cap in 6...11 {
+        for cap in 6...12 {
             for method in 1...3 {
                 entries.append((UInt32(cap), UInt16(method), { capId, methodId, arg, signals in
                     try nativeHost.call(capId, methodId, arg, &signals)
