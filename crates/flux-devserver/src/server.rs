@@ -11,7 +11,7 @@
 
 use std::net::SocketAddr;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use parking_lot::Mutex;
 use tokio::net::TcpListener;
@@ -39,6 +39,10 @@ pub(crate) struct Shared {
     pub(crate) devtools_router: std::sync::Arc<parking_lot::Mutex<DevToolsRouter>>,
     clients: Mutex<BroadcastSender<Vec<u8>>>,
     shutdown: AtomicBool,
+    /// Monotonic per-connection id source: every accepted host handshake
+    /// takes the next id, which tags all of that connection's DevTools-bound
+    /// frames (ADR-0062 / FLUX-061). Ids start at 1; `0` means "no identity".
+    next_host_id: AtomicU32,
     /// Optional pairing token every host handshake must present (Appendix D
     /// §D.12.1, `flux dev --token`). `None` = accept any host (default open
     /// localhost loop).
@@ -58,8 +62,17 @@ impl Shared {
             devtools_router,
             clients: Mutex::new(tx),
             shutdown: AtomicBool::new(false),
+            next_host_id: AtomicU32::new(0),
             auth_token,
         }
+    }
+
+    /// The next stable per-connection host id (ADR-0062): starts at `1`, so
+    /// `0` stays reserved as the "no identity" tag for un-attributed events.
+    pub(crate) fn next_host_id(&self) -> u32 {
+        self.next_host_id
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+            + 1
     }
 
     /// Subscribes a new host to broadcast frames. Only called after a
