@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::path::Path;
 
 use super::*;
-use flux_ir_serde::Frame;
+use flux_ir_serde::{DebugCommandFrame, Frame};
 
 /// A minimal well-formed component source whose tree carries one handler
 /// closure, so the compiled SourceMap has both node spans and a bytecode
@@ -27,7 +27,7 @@ fn scratch_root(tag: &str) -> PathBuf {
 /// built the way `DevServer::start` builds it: from the PRE-compile
 /// pipeline, i.e. with an empty SourceMap.
 fn shared_with_router(root: &Path) -> (Arc<Shared>, Arc<parking_lot::Mutex<DevToolsRouter>>) {
-    let (tx, _rx) = tokio::sync::mpsc::channel::<DebugCommand>(16);
+    let (tx, _rx) = tokio::sync::mpsc::channel::<DebugCommandFrame>(16);
     let router = Arc::new(parking_lot::Mutex::new(DevToolsRouter::new(
         crate::debug_bridge::SourceMap::default(),
         tx,
