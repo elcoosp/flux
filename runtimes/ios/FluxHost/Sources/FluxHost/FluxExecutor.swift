@@ -58,6 +58,8 @@ public final class FluxExecutor: FluxUIKit.FluxExecutor {
     /// The shared pending-`Http`-request store (FLUX-047); consulted by the
     /// default async resolver so a fetched cell resolves through the network.
     private let httpRequests = HttpRequestStore()
+    /// FLUX-048: the in-flight `WebView.evaluate` requests the async resolver settles.
+    private let webRequests = WebHostRequestStore()
     /// The production `Http` transport (FLUX-047); `URLSessionHttpTransport`.
     private let httpTransport: HttpTransport = URLSessionHttpTransport()
     /// The capability registry (audit C10: shares store with async resolver).
@@ -174,12 +176,18 @@ public final class FluxExecutor: FluxUIKit.FluxExecutor {
         // `MainActor.assumeIsolated` is safe and yields the *current* table
         // (capturing it by value at init would hand the resolver a stale, empty
         // table and silently break URL/body id resolution on the live app).
-        self.asyncResolver = HttpAsyncResolver(
-            store: httpRequests,
-            transport: httpTransport,
+        self.asyncResolver = WebHostCapabilities.makeResolver(
+            store: webRequests,
             tableProvider: { [weak self] in
                 MainActor.assumeIsolated { self?.table ?? MaterializationStringTable() }
-            }
+            },
+            next: HttpAsyncResolver(
+                store: httpRequests,
+                transport: httpTransport,
+                tableProvider: { [weak self] in
+                    MainActor.assumeIsolated { self?.table ?? MaterializationStringTable() }
+                }
+            )
         )
         // Audit C10: the registry's Http/Persist entries MUST share the same
         // HttpRequestStore the async resolver polls, otherwise a request
@@ -194,6 +202,15 @@ public final class FluxExecutor: FluxUIKit.FluxExecutor {
         devEntries.append(contentsOf: CapabilityRegistry.httpPersistEntries(
             store: httpRequests,
             transport: httpTransport
+        ))
+        // FLUX-048: same store-sharing contract for the WebView bridge — the
+        // (12,2) evaluate entry stashes into `webRequests`, which the resolver
+        // above polls; `load`/`sendMessage` delegate to the real native host
+        // (synchronous request-style WebKit calls).
+        devEntries.removeAll { $0.capId == 12 }
+        devEntries.append(contentsOf: WebHostCapabilities.entries(
+            store: webRequests,
+            nativeHost: CapabilityRegistry.realNativeHost ?? DevNativeCapabilityHost()
         ))
         // FLUX-046: register the user modules' entries (last-wins) so a
         // user-declared capability dispatches to its host wrapper.
