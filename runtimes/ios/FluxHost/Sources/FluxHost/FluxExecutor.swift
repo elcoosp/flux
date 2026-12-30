@@ -146,7 +146,18 @@ public final class FluxExecutor: FluxUIKit.FluxExecutor {
 
     /// Creates an executor backed by `graph` and an `AdapterRegistry` built from
     /// `table`.
-    public init(graph: SignalGraph, registry: AdapterRegistry) {
+    /// - Parameters:
+    ///   - graph: the live signal graph.
+    ///   - registry: the adapter registry resolving primitives to views.
+    ///   - userModuleEntries: the FLUX-046 user-capability entries this build
+    ///     registers (the native-module escape hatch); appended after the dev
+    ///     table so their derived user-band `(capId, methodId)` keys resolve on
+    ///     this host, last-wins like every other registry entry.
+    public init(
+        graph: SignalGraph,
+        registry: AdapterRegistry,
+        userModuleEntries: [(UInt32, UInt16, CapabilityImpl)] = []
+    ) {
         self.graph = graph
         self.table = MaterializationStringTable()
         self.reconciler = ShadowTreeReconciler(registry: registry, executor: nil, table: table)
@@ -184,6 +195,9 @@ public final class FluxExecutor: FluxUIKit.FluxExecutor {
             store: httpRequests,
             transport: httpTransport
         ))
+        // FLUX-046: register the user modules' entries (last-wins) so a
+        // user-declared capability dispatches to its host wrapper.
+        devEntries.append(contentsOf: userModuleEntries)
         self.capRegistry = CapabilityRegistry(entries: devEntries, store: InMemoryStorageBackend())
         // When DevTools connects, replay the current shadow tree so its component
         // tree populates immediately (FLUX-039: snapshot-on-connect).
