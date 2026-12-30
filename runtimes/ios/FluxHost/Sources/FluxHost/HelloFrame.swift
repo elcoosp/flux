@@ -119,8 +119,18 @@ public enum HelloFrame {
     ///   - token: optional pairing token (Appendix D §D.12.1). When set, the dev
     ///     server rejects the handshake unless it was started with the same
     ///     `--token`. Pass `nil` for an open localhost session.
+    ///   - userModules: the FLUX-046 user-capability modules this build
+    ///     registered (name, derived id, method features), appended after the
+    ///     framework table so the server's `is_satisfied` check can match a
+    ///     user-declared `capability Notes { ... }` against what the host
+    ///     resolves.
     /// - Returns: the frame bytes to send over the WebSocket.
-    public static func bytes(platform: String, device: String, token: String? = nil) -> Data {
+    public static func bytes(
+        platform: String,
+        device: String,
+        token: String? = nil,
+        userModules: [(String, UInt32, [String])] = []
+    ) -> Data {
         var data = Data()
         // MAGIC "FLUX" little-endian (u32 = 0x465C5558): 0x58 0x55 0x5C 0x46.
         data.append(0x58)
@@ -131,8 +141,11 @@ public enum HelloFrame {
         data.append(0x01) // FrameKind::Hello
         data.fluxAppendString(platform)
         data.fluxAppendString(device)
-        // cap_count (u16 LE).
-        let caps = advertisedCapabilities
+        // cap_count (u16 LE). Framework caps come from the generated IDL
+        // table; user capabilities (FLUX-046 native-module wrappers registered
+        // by this build) are appended after them so the server's
+        // `is_satisfied` check sees every capability this host can resolve.
+        let caps = advertisedCapabilities + userModules
         data.append(UInt8(caps.count & 0xFF))
         data.append(UInt8((caps.count >> 8) & 0xFF))
         for (name, version, features) in caps {
