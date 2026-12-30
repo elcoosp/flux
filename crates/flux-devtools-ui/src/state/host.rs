@@ -45,12 +45,16 @@ impl HostInfo {
 
 /// A stable key identifying one connected host within the DevTools session map.
 ///
-/// Derived from the `HostAnnounce` identity (platform + device): a given
-/// physical device announces the same key on every reconnect, so its session
-/// survives reconnects. When the wire protocol gains a stable per-host id
-/// (ADR-0039 extension), that id should take precedence here.
+/// When the wire carries the server-assigned per-connection `host_id`
+/// (ADR-0062, FLUX-061), the id takes precedence: two hosts reporting the
+/// same platform+device identity (two identical simulators) stay distinct
+/// sessions, keyed by connection. A key without an id (legacy `0x12`
+/// announces, anonymous ingest) keeps the identity-only semantics.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct HostKey {
+    /// Server-assigned per-connection id (`Some` on tagged announces and
+    /// tagged telemetry, ADR-0062); `None` for legacy identity-only keys.
+    pub id: Option<u32>,
     /// Lowercased platform, e.g. `ios` / `android`.
     pub platform: String,
     /// Device model string.
@@ -62,8 +66,32 @@ impl HostKey {
     #[must_use]
     pub fn from_host(host: &HostInfo) -> Self {
         Self {
+            id: None,
             platform: host.platform.to_ascii_lowercase(),
             device: host.device.clone(),
+        }
+    }
+
+    /// Builds the key for a server-tagged connection (ADR-0062): the id
+    /// disambiguates connections that report identical identities.
+    #[must_use]
+    pub fn from_tagged(host_id: u32, host: &HostInfo) -> Self {
+        Self {
+            id: Some(host_id),
+            platform: host.platform.to_ascii_lowercase(),
+            device: host.device.clone(),
+        }
+    }
+
+    /// The synthetic key for telemetry that arrived before its host's
+    /// announce (ADR-0062): keyed by the connection id alone, identity
+    /// unknown until the tagged announce lands.
+    #[must_use]
+    pub fn unknown_connection(host_id: u32) -> Self {
+        Self {
+            id: Some(host_id),
+            platform: String::new(),
+            device: String::new(),
         }
     }
 
@@ -73,23 +101,33 @@ impl HostKey {
     #[must_use]
     pub fn anonymous() -> Self {
         Self {
+            id: None,
             platform: String::new(),
             device: String::new(),
         }
     }
 
     /// Human-readable label for the host-picker UI. Anonymous hosts render as
-    /// `anonymous`; device-only or platform-only hosts degrade gracefully.
+    /// `anonymous`; device-only or platform-only hosts degrade gracefully;
+    /// tagged connections carry their `#id` so identical identities stay
+    /// distinguishable (ADR-0062).
     #[must_use]
     pub fn label(&self) -> String {
         if self.platform.is_empty() && self.device.is_empty() {
-            return "anonymous".to_owned();
+            return match self.id {
+                Some(id) => format!("host #{id}"),
+                None => "anonymous".to_owned(),
+            };
         }
-        match (self.device.is_empty(), self.platform.is_empty()) {
+        let base = match (self.device.is_empty(), self.platform.is_empty()) {
             (false, false) => format!("{} ({})", self.device, self.platform),
             (false, true) => self.device.clone(),
             (true, false) => self.platform.clone(),
             (true, true) => "anonymous".to_owned(),
+        };
+        match self.id {
+            Some(id) => format!("{base} #{id}"),
+            None => base,
         }
     }
 }
@@ -102,33 +140,51 @@ impl DevToolsState {
     /// `handle_telemetry` calls route to.
     pub fn set_host(&self, host: HostInfo) {
         let key = HostKey::from_host(&host);
-        {
-            let mut sessions = self.sessions.write();
-            let mut order = self.session_order.write();
-            // Promote `key` to most-recently-seen (idempotent: an existing
-            // session is refreshed, not duplicated).
-            order.retain(|k| k != &key);
-            order.push_back(key.clone());
-            sessions
-                .entry(key.clone())
-                .or_insert_with(|| DeviceSession::new(host.clone()));
-            // Evict oldest non-active sessions until within the cap. The active
-            // session is the one `set_host` is about to mark, so never evict
-            // `key` — eviction walks from the front (oldest) and skips it.
-            while order.len() > MAX_SESSIONS {
-                let Some(oldest) = order.front().cloned() else {
-                    break;
-                };
-                if oldest == key {
-                    // Only the active session remains over the cap — stop.
-                    break;
-                }
-                order.pop_front();
-                sessions.remove(&oldest);
-            }
-        }
+        self.insert_session(&key, &host);
         *self.host.write() = Some(host);
         *self.active.write() = Some(key);
+    }
+
+    /// Records a server-tagged host identity (ADR-0062, FLUX-061): the
+    /// server-assigned `host_id` disambiguates connections reporting the same
+    /// platform+device identity, so each gets its own session and tagged
+    /// telemetry can route to it via [`DevToolsState::handle_telemetry_for`].
+    pub fn set_host_tagged(&self, host_id: u32, host: HostInfo) {
+        let key = HostKey::from_tagged(host_id, &host);
+        self.host_ids.write().insert(host_id, key.clone());
+        self.insert_session(&key, &host);
+        *self.host.write() = Some(host);
+        *self.active.write() = Some(key);
+    }
+
+    /// Inserts or refreshes `key`'s session (most-recently-seen promotion)
+    /// and evicts the oldest non-active session when `MAX_SESSIONS` is
+    /// exceeded. The insertion core shared by [`DevToolsState::set_host`]
+    /// and [`DevToolsState::set_host_tagged`].
+    fn insert_session(&self, key: &HostKey, host: &HostInfo) {
+        let mut sessions = self.sessions.write();
+        let mut order = self.session_order.write();
+        // Promote `key` to most-recently-seen (idempotent: an existing
+        // session is refreshed, not duplicated).
+        order.retain(|k| k != key);
+        order.push_back(key.clone());
+        sessions
+            .entry(key.clone())
+            .or_insert_with(|| DeviceSession::new(host.clone()));
+        // Evict oldest non-active sessions until within the cap. The active
+        // session is the one being inserted, so never evict it — eviction
+        // walks from the front (oldest) and skips it.
+        while order.len() > MAX_SESSIONS {
+            let Some(oldest) = order.front().cloned() else {
+                break;
+            };
+            if oldest == *key {
+                // Only the active session remains over the cap — stop.
+                break;
+            }
+            order.pop_front();
+            sessions.remove(&oldest);
+        }
     }
 
     /// The key of the host that incoming telemetry currently routes to, or the
