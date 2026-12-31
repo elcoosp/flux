@@ -8,6 +8,37 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### The on-device overlay renders one tested presentation on both hosts (FLUX-028) — `[verified: android]`
+- **The row was closed on build-verified UI with no test on either platform.**
+  Both overlays existed and were live, but the row's testing decisions (an
+  injected `FluxError` with a known span must render the message, the
+  highlighted range and a non-empty stack) had no test on iOS or Android,
+  both overlays' doc comments claimed a `DEBUG` guard that no code applied,
+  and the UIKit `ErrorOverlayView` the issue names as its iOS deliverable had
+  no caller — superseded by ADR-0057's SwiftUI overlay.
+  - **One presentation model per host.** `FluxHost.FluxErrorOverlayModel`
+    (`FluxError.overlayModel`) and `dev.flux.host.ErrorOverlayModel`
+    (`FluxError.toOverlayModel()`) decide what the card says: a title by kind,
+    the message, `path:line:col` (the server excerpt first, then
+    `file <id>:<line>:<col>` for a bare span, nothing without either), the
+    cited line with a `^` caret clamped to the line, the dispatch stack, and
+    whether the fault is fatal. The SwiftUI `FluxErrorOverlay` and the Compose
+    `ErrorOverlay` lay the model out and decide nothing, so iOS now shows a
+    location for span-only faults and Android's caret no longer overruns a
+    short line.
+  - **Tests pin one fixture on both hosts.** `runtimes/ios/Tests/
+    ErrorOverlayTests.swift` (`FluxAppTests`, the suite `ios-check.yml` runs)
+    asserts the content and mounts the real view in a `UIHostingController`
+    and an `ImageRenderer`; `ErrorOverlayModelTest.kt` asserts the identical
+    strings on the plain JVM. `:host` 283/283 and `:app` 8/8 locally; the iOS
+    suite runs in CI (no macOS in the authoring sandbox).
+  - **Not gated on `DEBUG`, on purpose.** The executor reports malformed
+    frames and undecodable handlers in every configuration (audit H5) and
+    ADR-0057 §4 requires a red banner rather than a mis-decode, so the overlay
+    must be able to appear in a release build of the dev host app; the
+    comments that claimed a guard now say this. The dead UIKit overlay is
+    gone.
+
 ### The VS Code extension's status bar reads the real dev-server frames; the LSP client connects to VS Code (FLUX-026) — `[verified]`
 - **The row shipped as a heuristic that never showed the states it promised.**
   The status bar set `reloaded` on *any* DevTools frame — including the
