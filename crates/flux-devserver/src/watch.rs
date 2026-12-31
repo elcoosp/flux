@@ -178,11 +178,7 @@ pub(crate) fn compile_and_broadcast(shared: &Arc<Shared>) -> bool {
             Err(pipeline.error_frame(&diagnostic))
         }
     };
-    let perf_json: Vec<String> = pipeline
-        .perf_records()
-        .into_iter()
-        .filter_map(|r| r.to_json().ok())
-        .collect();
+    let perf_json = compile_report(&pipeline, outcome.is_ok());
     // Round-21 fix: capture the refreshed DevTools SourceMap while the
     // pipeline lock is still held. The router was built once at startup from
     // the *pre-compile* pipeline, so without this its map stayed empty forever
@@ -191,15 +187,7 @@ pub(crate) fn compile_and_broadcast(shared: &Arc<Shared>) -> bool {
     // Audit H16: broadcast the frame while the pipeline lock is still held
     // so a concurrent Hello cannot observe Init(new) then Delta(old→new).
     let sent = match &outcome {
-        Ok(Compiled::Init(frame)) => {
-            shared.broadcast(frame.clone());
-            true
-        }
-        Ok(Compiled::Delta(frame)) => {
-            shared.broadcast(frame.clone());
-            true
-        }
-        Err(frame) => {
+        Ok(Compiled::Init(frame) | Compiled::Delta(frame)) | Err(frame) => {
             shared.broadcast(frame.clone());
             true
         }
@@ -219,6 +207,26 @@ pub(crate) fn compile_and_broadcast(shared: &Arc<Shared>) -> bool {
         );
     }
     sent
+}
+
+/// The DevTools compile report: the perf records of a compile that
+/// `succeeded`, nothing for a failed one (FLUX-026).
+///
+/// The bridge's `PerfRecord` batch is what every DevTools client — the VS Code
+/// hot-reload status bar among them — reads as "a compile succeeded and its
+/// patch was shipped". A failed compile retains the previous good tree, so the
+/// pipeline's timings are still the *previous* compile's; re-broadcasting them
+/// would report a reload that never happened. A failure is visible on the patch
+/// channel alone (`Error` frame to the hosts).
+fn compile_report(pipeline: &crate::pipeline::Pipeline, succeeded: bool) -> Vec<String> {
+    if !succeeded {
+        return Vec::new();
+    }
+    pipeline
+        .perf_records()
+        .into_iter()
+        .filter_map(|record| record.to_json().ok())
+        .collect()
 }
 
 /// Whether `event` is a content-affecting change (create / modify / remove).
