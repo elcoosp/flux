@@ -1,6 +1,23 @@
 ---
 id: FLUX-024
-status: done
+status: done   # verified 2026-12-31 (re-opened + re-closed): the crate, the
+               # async-lsp stdio loop, the `LanguageServer` impl and the
+               # `LspDiagnostic` contract were real, but the row's acceptance
+               # integration test spawned a hand-written `TestServer` that
+               # re-implemented initialize/didOpen instead of driving the real
+               # server — so the production main loop had never been run to
+               # completion by a test, and the real binary never exited on the
+               # LSP `exit` notification (async-lsp's Lifecycle middleware was
+               # never layered; `exit`'s default is Continue) and served
+               # requests received before `initialize`. Fixed: `run_stdio`
+               # drives `server_service` (Lifecycle over the router), `exit`
+               # honours the shutdown-first exit-code contract, and the
+               # acceptance test + `tests/stdio_binary.rs` drive the real
+               # stack and the real spawned binary. Drift recorded, not edited:
+               # the issue names the backend `FluxLspBackend` (the type is
+               # `FluxLsp`) and a `lsp-types ^0.97` dependency that the root
+               # Cargo.toml declares but no crate uses (flux-lsp consumes
+               # async-lsp's re-export).
 lane: LANE-O
 phase: "Phase 3"
 blocked_by: []
