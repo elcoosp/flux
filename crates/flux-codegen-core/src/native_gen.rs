@@ -137,18 +137,26 @@ pub fn swift_opcode_mnemonics() -> String {
     out
 }
 
-/// Emits the `(capId, methodId, "CapName.method")` triples the capability
+/// Emits the `(capId, methodId, "CapName.method", is_async)` rows the capability
 /// registries are keyed on, one per method in [`CAPABILITY_IDL`]. The host
 /// `CapabilityRegistry` entries (Kotlin `CapabilityKey(cap, method)` / iOS
 /// `(cap, method, …)`) are hand-written closure bodies, but the `(cap, method)`
 /// key rows are mechanical and must stay in lockstep with the IDL — this emits
-/// the canonical key list the parity guard checks.
+/// the canonical key list the parity guard checks. The fourth column carries
+/// the FLUX-070 sync/async binding (ADR-0045 §3): the same flag that decides
+/// the dev-mode `AWAIT` emission, now part of the generated registry surface
+/// so a native table cannot drift from the IDL on sync-vs-async either.
 #[must_use]
-pub fn capability_keys() -> Vec<(u32, u16, String)> {
+pub fn capability_keys() -> Vec<(u32, u16, String, bool)> {
     let mut keys = Vec::new();
     for cap in CAPABILITY_IDL {
         for method in cap.methods {
-            keys.push((cap.id, method.id, format!("{}.{}", cap.name, method.name)));
+            keys.push((
+                cap.id,
+                method.id,
+                format!("{}.{}", cap.name, method.name),
+                method.is_async,
+            ));
         }
     }
     keys
