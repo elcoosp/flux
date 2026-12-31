@@ -196,27 +196,24 @@ pub(crate) fn prelude(supply: &mut Supply) -> Env {
 
     // --- Adapter components (B.3) ---
     components::seed(&mut env);
-    // --- Capability / value constructors used by B.3.9 / B.3.6 ---
-    bind_poly(
-        &mut env,
-        supply,
-        "Camera",
-        TcType::Named("Camera".into(), Vec::new()),
-    );
-    // FLUX-048: `WebView` resolves so the bridge ops type-check; the lowerer
-    // maps them to `CALL_CAP(12, op)` via CAPABILITY_IDL — as with `Camera`.
-    bind_poly(
-        &mut env,
-        supply,
-        "WebView",
-        TcType::Named("WebView".into(), Vec::new()),
-    );
-    bind_poly(
-        &mut env,
-        supply,
-        "Storage",
-        TcType::Named("Storage".into(), Vec::new()),
-    );
+    // --- Capability receivers (FLUX-070) ---
+    // Every capability the manifest declares is callable by name, so the type
+    // checker binds each `CAPABILITY_IDL` entry as a polymorphic receiver the
+    // lowerer maps to `CALL_CAP(cap_id, method_id)` — the same table that
+    // decides the dev-mode `AWAIT` emission and the release call sites
+    // (ADR-0045 §3). The former hand-bound subset (Camera / WebView / Storage)
+    // drifted from the manifest as capabilities landed: `Geolocation` and the
+    // FLUX-045/047 set were unbound names at the type check.
+    for cap in crate::capabilities::CAPABILITY_IDL {
+        bind_poly(
+            &mut env,
+            supply,
+            cap.name,
+            TcType::Named(cap.name.into(), Vec::new()),
+        );
+    }
+    // B.3 fixture receivers (`Api.fetch` in B.3.6, `Auth.login` in B.3.10)
+    // are not manifest capabilities; they stay bound for the appendix corpus.
     bind_poly(
         &mut env,
         supply,
