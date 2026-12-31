@@ -36,7 +36,6 @@ import dev.flux.host.shadow.ShadowTree
 @Composable
 @Suppress("ktlint:standard:function-naming")
 public fun FluxRoot(session: FluxSession) {
-    var errorMessage by remember { mutableStateOf<String?>(null) }
     // Bumped on every applied frame so the composable re-reads `rootNode` and
     // displays a freshly mounted tree. A boolean `treeReady` would stay `true`
     // after the first frame and never re-trigger recomposition, so a hot reload
