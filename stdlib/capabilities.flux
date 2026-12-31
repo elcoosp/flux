@@ -22,18 +22,18 @@
 capability Camera {
   // requires: .camera — every Camera method needs the OS camera grant; a denied
   // grant returns a `Capability` error, never a crash.
-  fn takePicture() -> Data
-  fn startPreview() -> Unit
-  fn stopPreview() -> Unit
+  async fn takePicture() -> Data
+  async fn startPreview() -> Unit
+  async fn stopPreview() -> Unit
 }
 
 capability Storage {
   // requires: .storage — every Storage method needs the OS storage grant; a
   // denied grant returns a `Capability` error, never a crash.
   fn setItem(key: String, value: Data) -> Unit
-  fn getItem(key: String) -> Option[Data]
+  async fn getItem(key: String) -> Option[Data]
   fn removeItem(key: String) -> Unit
-  fn devReferenceAsync() -> Data
+  async fn devReferenceAsync() -> Data
 }
 
 capability RouterNav {
@@ -45,13 +45,13 @@ capability Clipboard {
   // requires: .clipboard — every Clipboard method needs the OS pasteboard
   // grant; a denied grant returns a `Capability` error, never a crash.
   fn setString(value: Data) -> Unit
-  fn getString() -> Option[Data]
+  async fn getString() -> Option[Data]
 }
 
 capability Geolocation {
   // requires: .location — `get` needs the OS location grant; a denied grant
   // returns a `Capability` error, never a crash.
-  fn getCurrentPosition() -> Option[Data]
+  async fn getCurrentPosition() -> Option[Data]
 }
 
 // --- FLUX-045: six concrete native capabilities (PRD-Q deferred set) ---
@@ -64,18 +64,18 @@ capability Geolocation {
 capability Push {
   // requires: .notification — posting local/remote notifications needs the OS
   // notification grant; resolves async via the VM's await machinery (ADR-0045).
-  fn registerForNotifications() -> Unit
+  async fn registerForNotifications() -> Unit
   fn scheduleNotification(payload: Data) -> Unit
 }
 
 capability Biometric {
   // requires: .biometric — local device authentication via LAContext / BiometricPrompt.
-  fn authenticate() -> Result[Bool, Data]
+  async fn authenticate() -> Result[Bool, Data]
 }
 
 capability Background {
   // requires: .background — scheduling background work (BGTaskScheduler / WorkManager).
-  fn schedule(task: Data) -> Unit
+  async fn schedule(task: Data) -> Unit
 }
 
 capability FileSystem {
@@ -92,7 +92,7 @@ capability DeepLink {
 
 capability Sensors {
   // requires: .sensors — reading device motion / ambient sensors (CMMotionManager / SensorManager).
-  fn read(kind: String) -> Option[Data]
+  async fn read(kind: String) -> Option[Data]
 }
 
 // --- FLUX-048: WebView escape-hatch capability (the release valve) ---
@@ -105,7 +105,7 @@ capability WebView {
   // requires: .none — embedding web content is always permitted; the risk is
   // contained by sandboxing, not an OS grant prompt.
   fn load(src: String) -> Unit
-  fn evaluate(script: String) -> Option[Data]
+  async fn evaluate(script: String) -> Option[Data]
   fn sendMessage(message: Data) -> Unit
 }
 
@@ -134,16 +134,16 @@ capability Http {
   // requires: .network — outbound requests need the network grant.
   // (async: resolved through the VM's await machinery, ADR-0044/0045 — a denied
   // grant returns a `Capability` error, never a crash.)
-  fn fetch(url: String, options: Data) -> Data
-  fn getJson(url: String) -> Data
-  fn postJson(url: String, body: Data) -> Data
+  async fn fetch(url: String, options: Data) -> Data
+  async fn getJson(url: String) -> Data
+  async fn postJson(url: String, body: Data) -> Data
 }
 
 capability Persist {
   // requires: .storage — structured local persistence reuses the storage grant
   // (sandboxed app data, same OS gate as key-value Storage).
   fn put(key: String, value: Data) -> Unit
-  fn get(key: String) -> Option[Data]
-  fn query(where: String) -> List[Data]
+  async fn get(key: String) -> Option[Data]
+  async fn query(where: String) -> List[Data]
   fn delete(key: String) -> Unit
 }
