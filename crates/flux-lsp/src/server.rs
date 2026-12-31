@@ -1,24 +1,29 @@
-//! The `async-lsp` [`LanguageServer`] wiring for [`FluxLsp`] and the
-//! stdio transport entry point.
+//! The `async-lsp` [`LanguageServer`] wiring for [`FluxLsp`]: the LSP
+//! lifecycle (`initialize` → `initialized` → … → `shutdown` → `exit`) and
+//! the document-sync notifications that keep the open-document cache current
+//! and publish diagnostics.
+//!
+//! Module map (FLUX-088 split): this file owns the lifecycle and sync surface;
+//! [`providers`] owns the position-based request handlers (semantic tokens,
+//! definition, hover, completion).
+
+mod providers;
 
 use std::ops::ControlFlow;
+use std::sync::atomic::Ordering;
 
 use async_lsp::LanguageServer;
 use async_lsp::lsp_types::{
     CompletionOptions, CompletionParams, CompletionResponse, Diagnostic,
     DidChangeTextDocumentParams, DidCloseTextDocumentParams, DidOpenTextDocumentParams,
     GotoDefinitionParams, GotoDefinitionResponse, Hover, HoverParams, InitializeParams,
-    InitializeResult, InitializedParams, PublishDiagnosticsParams, SemanticTokensParams,
+    InitializeResult, InitializedParams, Position, PublishDiagnosticsParams, SemanticTokensParams,
     SemanticTokensResult, ServerCapabilities, ServerInfo, TextDocumentItem,
     TextDocumentSyncCapability, TextDocumentSyncKind,
 };
 
 use crate::FluxLsp;
-use crate::completion;
-use crate::goto_def;
-use crate::hover;
 use crate::semantic_tokens;
-use crate::util;
 
 use async_lsp::lsp_types;
 
@@ -81,9 +86,31 @@ impl LanguageServer for FluxLsp {
 
     fn shutdown(
         &mut self,
-        _: (),
+        (): (),
     ) -> futures::future::BoxFuture<'static, Result<(), async_lsp::ResponseError>> {
+        // Recorded synchronously — before the response future is ever polled —
+        // so a later `exit` sees it however the runtime schedules the response.
+        self.shutdown_received.store(true, Ordering::Release);
         Box::pin(async { Ok(()) })
+    }
+
+    fn exit(&mut self, (): ()) -> Self::NotifyResult {
+        // LSP 3.17 §Lifecycle: `exit` ends the server process, with code 0
+        // only when a `shutdown` request preceded it. `Break` stops the main
+        // loop (`run_stdio` returns); the `Err` variant surfaces as a
+        // non-zero process exit code in `main`. async-lsp's own default is
+        // `Continue`, which leaves the process running past every editor
+        // teardown — so this override is what makes `exit` mean exit.
+        if self.shutdown_received.load(Ordering::Acquire) {
+            ControlFlow::Break(Ok(()))
+        } else {
+            ControlFlow::Break(Err(async_lsp::ResponseError::new(
+                async_lsp::ErrorCode::INVALID_REQUEST,
+                "`exit` notification received before any `shutdown` request — \
+                 the LSP lifecycle requires `shutdown` before `exit`",
+            )
+            .into()))
+        }
     }
 
     fn initialized(&mut self, _: InitializedParams) -> Self::NotifyResult {
@@ -99,27 +126,22 @@ impl LanguageServer for FluxLsp {
         // Cache the document first; publishing runs on a fresh analysis pass
         // over the same text, and needs to see the same shape did_change does
         // (so `diagnostics_with_types` and `did_change` cannot diverge).
-        {
-            let mut docs = match self.documents.lock() {
-                Ok(guard) => guard,
-                Err(_) => {
-                    return ControlFlow::Break(Err(async_lsp::ResponseError::new(
-                        async_lsp::ErrorCode::INTERNAL_ERROR,
-                        "state mutex poisoned",
-                    )
-                    .into()));
-                }
-            };
-            docs.insert(uri.clone(), text.clone());
-        }
+        let Ok(mut docs) = self.documents.lock() else {
+            return ControlFlow::Break(Err(async_lsp::ResponseError::new(
+                async_lsp::ErrorCode::INTERNAL_ERROR,
+                "state mutex poisoned",
+            )
+            .into()));
+        };
+        docs.insert(uri.clone(), text.clone());
+        drop(docs);
 
-        // Audit fix: did_open previously only inserted into the cache, so a
-        // freshly opened file showed no squiggles until the first keystroke.
-        // The acceptance test at `tests/publish_diagnostics.rs` passed only
-        // because it drove a hand-written `TestServer` that re-implemented
-        // the publishing the real server lacked. Now the real server
-        // publishes diagnostics for an opened document, matching the
-        // `did_change` path.
+        // Audit fix: did_open originally only inserted into the cache, so a
+        // freshly opened file showed no squiggles until the first keystroke —
+        // and the FLUX-024 acceptance test missed it because it drove a
+        // hand-written stand-in server. It now drives THIS server
+        // (`tests/publish_diagnostics.rs`), so an opened document must
+        // publish here exactly as the `did_change` path does.
         if let Some(client) = self.client.clone() {
             let uri_for_publish = uri;
             let text_for_analysis = text;
@@ -180,31 +202,14 @@ impl LanguageServer for FluxLsp {
         'static,
         Result<Option<SemanticTokensResult>, async_lsp::ResponseError>,
     > {
-        // Read the document text out of the cache first so the returned future
-        // owns everything it needs and is `'static` (the trait requires
-        // `BoxFuture<'static>`). The highlight pass itself is CPU-bound and runs
-        // inside the future.
-        let uri = params.text_document.uri;
-        let text = match self.documents.lock() {
-            Ok(docs) => docs.get(&uri).cloned().unwrap_or_default(),
-            Err(_) => {
-                return Box::pin(async move {
-                    Err(async_lsp::ResponseError::new(
-                        async_lsp::ErrorCode::INTERNAL_ERROR,
-                        "state mutex poisoned",
-                    ))
-                });
-            }
+        // Resolve the text before constructing the future so it owns
+        // everything it needs and is `'static` (the trait requires
+        // `BoxFuture<'static>`); the highlight pass itself is CPU-bound and
+        // runs inside the future.
+        let Some(text) = providers::document_text(self, &params.text_document.uri) else {
+            return providers::poisoned();
         };
-        Box::pin(async move {
-            let data = semantic_tokens::tokens_for_text(&text);
-            Ok(Some(async_lsp::lsp_types::SemanticTokensResult::Tokens(
-                async_lsp::lsp_types::SemanticTokens {
-                    result_id: None,
-                    data,
-                },
-            )))
-        })
+        Box::pin(async move { Ok(Some(providers::semantic_tokens(&text))) })
     }
 
     fn definition(
@@ -214,65 +219,22 @@ impl LanguageServer for FluxLsp {
         'static,
         Result<Option<GotoDefinitionResponse>, async_lsp::ResponseError>,
     > {
-        let uri = params.text_document_position_params.text_document.uri;
-        let pos = params.text_document_position_params.position;
-        let text = match self.documents.lock() {
-            Ok(docs) => docs.get(&uri).cloned().unwrap_or_default(),
-            Err(_) => {
-                return Box::pin(async move {
-                    Err(async_lsp::ResponseError::new(
-                        async_lsp::ErrorCode::INTERNAL_ERROR,
-                        "state mutex poisoned",
-                    ))
-                });
-            }
+        let (uri, pos) = position_of(params.text_document_position_params);
+        let Some(text) = providers::document_text(self, &uri) else {
+            return providers::poisoned();
         };
-        Box::pin(async move {
-            let Some(cursor) = util::position_to_offset(&text, pos.line, pos.character) else {
-                return Ok(None);
-            };
-            let Some(ast) = flux_parser::parse(&text, 0, uri.path()).ok() else {
-                return Ok(None);
-            };
-            let Some(span) = goto_def::DefIndex::build(&ast).resolve(&text, cursor) else {
-                return Ok(None);
-            };
-            let range = util::span_to_range(&text, span);
-            Ok(Some(GotoDefinitionResponse::Scalar(
-                async_lsp::lsp_types::Location { uri, range },
-            )))
-        })
+        Box::pin(async move { Ok(providers::definition(&text, &uri, pos)) })
     }
 
     fn hover(
         &mut self,
         params: HoverParams,
     ) -> futures::future::BoxFuture<'static, Result<Option<Hover>, async_lsp::ResponseError>> {
-        let uri = params.text_document_position_params.text_document.uri;
-        let pos = params.text_document_position_params.position;
-        let text = match self.documents.lock() {
-            Ok(docs) => docs.get(&uri).cloned().unwrap_or_default(),
-            Err(_) => {
-                return Box::pin(async move {
-                    Err(async_lsp::ResponseError::new(
-                        async_lsp::ErrorCode::INTERNAL_ERROR,
-                        "state mutex poisoned",
-                    ))
-                });
-            }
+        let (uri, pos) = position_of(params.text_document_position_params);
+        let Some(text) = providers::document_text(self, &uri) else {
+            return providers::poisoned();
         };
-        Box::pin(async move {
-            let Some(cursor) = util::position_to_offset(&text, pos.line, pos.character) else {
-                return Ok(None);
-            };
-            let Ok(ast) = flux_parser::parse(&text, 0, uri.path()) else {
-                return Ok(None);
-            };
-            let Ok(typed) = flux_types::type_check(&ast) else {
-                return Ok(None);
-            };
-            Ok(hover::hover_at(&ast, &typed, &text, cursor))
-        })
+        Box::pin(async move { Ok(providers::hover_at(&text, &uri, pos)) })
     }
 
     fn completion(
@@ -284,17 +246,17 @@ impl LanguageServer for FluxLsp {
     > {
         let uri = params.text_document_position.text_document.uri;
         let pos = params.text_document_position.position;
-        let text = match self.documents.lock() {
-            Ok(docs) => docs.get(&uri).cloned().unwrap_or_default(),
-            Err(_) => {
-                return Box::pin(async move {
-                    Err(async_lsp::ResponseError::new(
-                        async_lsp::ErrorCode::INTERNAL_ERROR,
-                        "state mutex poisoned",
-                    ))
-                });
-            }
+        let Some(text) = providers::document_text(self, &uri) else {
+            return providers::poisoned();
         };
-        Box::pin(async move { Ok(completion::completions_at(&text, pos)) })
+        Box::pin(async move { Ok(providers::completion(&text, pos)) })
     }
+}
+
+/// Splits a text-document-position parameter into its document URI and the
+/// position inside it.
+fn position_of(
+    params: async_lsp::lsp_types::TextDocumentPositionParams,
+) -> (async_lsp::lsp_types::Url, Position) {
+    (params.text_document.uri, params.position)
 }
