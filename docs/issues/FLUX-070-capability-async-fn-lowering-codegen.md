@@ -1,6 +1,30 @@
 ---
 id: FLUX-070
-status: done
+status: done   # verified 2026-12-31 (re-opened + re-closed): the status was stale
+               # done — grep proved all four nouns missing at 55e00a70 (no
+               # `is_async` in flux-types, no `AWAIT` after `CALL_CAP`, no
+               # release-path capability call sites, no async dimension in the
+               # generated registry keys). Landed: `MethodIdl.is_async` +
+               # `CapabilityIdl::method_is_async` (the evidence-traced
+               # classification: camera/network/sensors/biometric/push-grant/
+               # background/storage-and-persist reads async; in-memory mutations,
+               # router, filesystem, deep-link, native-module sync); `async fn`
+               # token (lexer/parser/fmt) with the MethodSig flag; lowerer emits
+               # `CALL_CAP` + `AWAIT result_reg, result_reg` for manifest-async
+               # methods (ADR-0045 §3; explicit `await` over them collapses — a
+               # double AWAIT would re-await the resolved value); release codegen
+               # emits the backend await form inside the FLUX-064 wrap for async
+               # capability calls; `capability_keys()` carries the async column
+               # (parity-checked); the type checker now seeds every capability
+               # receiver from the manifest (the hand-bound subset left
+               # Geolocation/Push/Http/… unbound). Tests: lowering unit tests
+               # (crates/flux-ir .../tests/capability_async.rs), the end-to-end
+               # park/resume through the real compiler seam
+               # (flux-parity async_resume_wire lowered_source), backend
+               # pipeline tests (flux-codegen-{swift,kotlin}
+               # tests/capability_async.rs), parser + fmt round-trip, the
+               # stdlib-mirror async guard (flux-devserver capability_idl).
+               # isa-vectors/call_cap_basic.json unchanged (sync path).
 lane: LANE-F
 phase: "Phase 0/2"
 blocked_by: []
