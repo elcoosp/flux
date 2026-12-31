@@ -140,3 +140,44 @@ fn named_arguments_are_distinguished_from_positional_ones() {
     };
     assert!(args.iter().all(|arg| matches!(arg, Arg::Named { .. })));
 }
+
+#[test]
+fn b39_capability_async_fn_markers_parse_into_method_sigs() {
+    // FLUX-070: the `async fn` marker inside a capability block parses into
+    // [`MethodSig::is_async`] — the surface declaration the capability IDL's
+    // sync/async binding mirrors (ADR-0045 §3). A plain `fn` stays `false`.
+    let ast = parse_ok(
+        r#"capability Camera {
+  async fn takePicture() -> Data
+  fn startPreview() -> Unit
+}
+
+capability RouterNav {
+  fn navigate(target: String) -> Unit
+}"#,
+    );
+
+    let Decl::Capability(camera) = &ast.decls[0] else {
+        panic!("expected a capability declaration");
+    };
+    assert_eq!(camera.methods.len(), 2);
+    let take = &camera.methods[0];
+    assert_eq!(take.name.text, "takePicture");
+    assert!(
+        take.is_async,
+        "`async fn takePicture` must carry is_async = true"
+    );
+    let preview = &camera.methods[1];
+    assert!(
+        !preview.is_async,
+        "`fn startPreview` must carry is_async = false"
+    );
+
+    let Decl::Capability(router) = &ast.decls[1] else {
+        panic!("expected a capability declaration");
+    };
+    assert!(
+        !router.methods[0].is_async,
+        "`fn navigate` must carry is_async = false"
+    );
+}
