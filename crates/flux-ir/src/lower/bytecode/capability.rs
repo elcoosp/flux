@@ -87,6 +87,24 @@ impl ListMethod {
     }
 }
 
+/// Reports whether `expr` is a capability call whose manifest method is
+/// declared `async fn` (FLUX-070). Its lowering already ends with the tail
+/// `AWAIT result_reg, result_reg` (ADR-0045 §3), so an explicit `await` over
+/// it must collapse instead of emitting a second `AWAIT` — the register would
+/// then hold the resolved value, not a cell id.
+pub(super) fn is_idl_async_capability_call(expr: &Expr) -> bool {
+    let ExprKind::Call { callee, .. } = &expr.kind else {
+        return false;
+    };
+    let ExprKind::Field { base, field } = &callee.kind else {
+        return false;
+    };
+    let ExprKind::Ident(base_ident) = &base.kind else {
+        return false;
+    };
+    CapabilityIdl::method_is_async(&base_ident.name, &field.name) == Some(true)
+}
+
 impl Emitter<'_> {
     pub(super) fn compile_call(&mut self, expr: &Expr) -> Result<u8, HandlerCompileError> {
         let (callee, args) = match &expr.kind {
@@ -235,6 +253,20 @@ impl Emitter<'_> {
         self.code
             .extend_from_slice(&cap_method_id_for(cap, method).to_le_bytes());
         self.code.push(args_reg);
+        // FLUX-070 / ADR-0045 §3 ("Lowering decides sync-vs-async from the
+        // capability IDL"): an `async fn` method's result cell resolves after
+        // the call returns, so the call is followed by
+        // `AWAIT result_reg, result_reg` — the cell id in `result_reg` is the
+        // future. A `Pending` cell parks the handler; a `Ready` cell continues
+        // on the next re-entry (§4); a sync `fn` emits no `AWAIT` at all, so
+        // the hot synchronous path stays park-free. User capabilities (outside
+        // the manifest) keep the v1 `CALL_CAP`-only shape: their binding is the
+        // app's contract, not the IDL's.
+        if CapabilityIdl::method_is_async(cap, method) == Some(true) {
+            self.code.push(raw::AWAIT);
+            self.code.push(result);
+            self.code.push(result);
+        }
         Ok(result)
     }
 }
