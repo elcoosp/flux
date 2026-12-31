@@ -18,13 +18,20 @@ mod common;
 use std::time::Duration;
 
 use async_lsp::LanguageServer;
-use async_lsp::lsp_types::notification::Exit;
-use async_lsp::lsp_types::{TextDocumentSyncCapability, TextDocumentSyncKind};
+use async_lsp::lsp_types::notification::{DidChangeTextDocument, Exit};
+use async_lsp::lsp_types::{
+    DidChangeTextDocumentParams, Position, Range, TextDocumentContentChangeEvent,
+    TextDocumentSyncCapability, TextDocumentSyncKind, VersionedTextDocumentIdentifier,
+};
 use common::{EXIT_DEADLINE, open_document};
 use futures::StreamExt;
 
 /// Ceiling for the server's asynchronous `didOpen` analysis to publish.
 const PUBLISH_DEADLINE: Duration = Duration::from_secs(10);
+
+/// Window the debounced `didChange` burst must publish within: the server's
+/// 50 ms debounce plus generous transport margin.
+const DEBOUNCE_SETTLE: Duration = Duration::from_millis(600);
 
 /// A fixture whose parse error sits on line 3, column 1 (0-based 2:0).
 const BROKEN: &str = "compo Broken\n  if true {\n";
@@ -45,6 +52,77 @@ async fn did_open_publishes_diagnostics_for_parse_error() {
     // The error is on line 3, column 1 → 0-based line 2, column 0.
     assert_eq!(published[0].range.start.line, 2);
     assert_eq!(published[0].range.start.character, 0);
+}
+
+/// FLUX-029 acceptance (Testing Decisions): "Send `didOpen` then two
+/// `didChange`s within the debounce window; assert only one
+/// `publishDiagnostics` lands after the window, at the correct span."
+///
+/// `did_open` publishes immediately (`version: None`); every `did_change`
+/// schedules a publish 50 ms out that a newer edit on the same URI
+/// supersedes. Two edits inside the window must therefore coalesce into
+/// exactly one publish carrying the final span — a publish per keystroke
+/// (or none at all) is the regression this pins.
+#[tokio::test]
+async fn did_change_burst_within_debounce_window_publishes_once() {
+    let (mut session, _initialize) = common::handshake().await;
+    let uri = open_document(&mut session.editor, BROKEN);
+
+    // didOpen publishes immediately, before the burst.
+    let (open_uri, _open_diags) = tokio::time::timeout(PUBLISH_DEADLINE, session.published.next())
+        .await
+        .expect("didOpen publishes diagnostics")
+        .expect("editor channel stays open");
+    assert_eq!(open_uri, uri, "diagnostics for the wrong URI");
+
+    // Two incremental edits inside the debounce window: `Broken` -> `V1` ->
+    // `V2`. Only the compo name changes, so the parse error stays at
+    // 0-based line 2, column 0 throughout.
+    let edit = |version: i32, end_character: u32, text: &'static str| DidChangeTextDocumentParams {
+        text_document: VersionedTextDocumentIdentifier {
+            uri: uri.clone(),
+            version,
+        },
+        content_changes: vec![TextDocumentContentChangeEvent {
+            range: Some(Range {
+                start: Position {
+                    line: 0,
+                    character: 6,
+                },
+                end: Position {
+                    line: 0,
+                    character: end_character,
+                },
+            }),
+            range_length: None,
+            text: text.to_owned(),
+        }],
+    };
+    // Sent back-to-back over the loopback, well inside the 50 ms window.
+    session
+        .editor
+        .notify::<DidChangeTextDocument>(edit(2, 12, "V1"))
+        .expect("first didChange is sent");
+    session
+        .editor
+        .notify::<DidChangeTextDocument>(edit(3, 8, "V2"))
+        .expect("second didChange is sent");
+
+    // The coalesced publish lands within the settle window.
+    let (changed_uri, changed) = tokio::time::timeout(DEBOUNCE_SETTLE, session.published.next())
+        .await
+        .expect("the debounced burst publishes exactly once")
+        .expect("editor channel stays open");
+    assert_eq!(changed_uri, uri, "diagnostics for the wrong URI");
+    assert_eq!(changed.len(), 1, "expected exactly one diagnostic");
+    assert_eq!(changed[0].range.start.line, 2);
+    assert_eq!(changed[0].range.start.character, 0);
+
+    // ...and nothing else arrives: a second (stale) publish after the
+    // window would mean the burst did not coalesce.
+    tokio::time::sleep(DEBOUNCE_SETTLE).await;
+    let extra = tokio::time::timeout(DEBOUNCE_SETTLE, session.published.next()).await;
+    assert!(extra.is_err(), "no publish may follow the coalesced one");
 }
 
 #[tokio::test]
