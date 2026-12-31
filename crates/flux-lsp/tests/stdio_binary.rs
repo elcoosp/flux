@@ -141,12 +141,27 @@ fn notification(method: &str, params: &Value) -> Value {
     json!({"jsonrpc": "2.0", "method": method, "params": params})
 }
 
-/// Runs `initialize` → `initialized` and returns the `InitializeResult`.
-fn handshake(editor: &mut Editor) -> Value {
-    editor.send(&request(1, "initialize", &json!({"capabilities": {}})));
+/// Runs `initialize` → `initialized` with the client `capabilities` and
+/// returns the `InitializeResult`.
+fn handshake_with(editor: &mut Editor, capabilities: &Value) -> Value {
+    editor.send(&request(
+        1,
+        "initialize",
+        &json!({"capabilities": capabilities}),
+    ));
     let result = editor.receive()["result"].clone();
     editor.send(&notification("initialized", &json!({})));
     result
+}
+
+/// Runs `initialize` → `initialized` on a client that negotiates nothing.
+fn handshake(editor: &mut Editor) -> Value {
+    handshake_with(editor, &json!({}))
+}
+
+/// A client offering both position encodings (LSP 3.17 §Position Encoding).
+fn both_encodings() -> Value {
+    json!({"general": {"positionEncodings": ["utf-8", "utf-16"]}})
 }
 
 fn did_open(text: &str) -> Value {
@@ -167,7 +182,10 @@ fn editor_session_publishes_diagnostics_and_exits_cleanly() {
         capabilities["textDocumentSync"], 2,
         "sync kind must be INCREMENTAL"
     );
-    assert_eq!(capabilities["positionEncoding"], "utf-8");
+    // A client that offered no encoding gets the spec default. VS Code's
+    // client offers none and REJECTS any other answer ("Unsupported position
+    // encoding"), which left the extension's diagnostics dead (FLUX-026).
+    assert_eq!(capabilities["positionEncoding"], "utf-16");
 
     editor.send(&did_open(BROKEN));
     let published = editor.receive();
@@ -187,6 +205,22 @@ fn editor_session_publishes_diagnostics_and_exits_cleanly() {
     assert!(
         status.success(),
         "shutdown → exit must terminate the server with code 0, got {status}"
+    );
+}
+
+/// UTF-8 byte columns are used only with a client that offered them.
+#[test]
+fn initialize_negotiates_utf8_only_when_the_client_offers_it() {
+    let mut editor = Editor::spawn();
+    let capabilities = handshake_with(&mut editor, &both_encodings())["capabilities"].clone();
+    assert_eq!(capabilities["positionEncoding"], "utf-8");
+    editor.send(&request(2, "shutdown", &Value::Null));
+    assert_eq!(editor.receive()["result"], Value::Null);
+    editor.send(&notification("exit", &Value::Null));
+    let status = editor.wait_for_exit();
+    assert!(
+        status.success(),
+        "shutdown → exit must exit cleanly, got {status}"
     );
 }
 
