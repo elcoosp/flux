@@ -49,21 +49,32 @@ impl FluxLsp {
     /// (`util::offset_to_position`), so the end is UTF-8-correct.
     #[must_use]
     pub fn to_lsp_diagnostic_with_text(text: &str, d: &LspDiagnostic) -> Diagnostic {
+        Self::to_diagnostic(text, d, util::PositionUnit::Utf8Bytes)
+    }
+
+    /// [`Self::to_lsp_diagnostic_with_text`] with the positions reported in
+    /// the client's negotiated `unit` (UTF-16 code units for VS Code).
+    pub(crate) fn to_diagnostic(
+        text: &str,
+        d: &LspDiagnostic,
+        unit: util::PositionUnit,
+    ) -> Diagnostic {
         // Reconstruct the byte offset of the start of the diagnostic from the
         // 1-based (line, character) pair. Flux source is UTF-8 and the
         // character column is a 1-based byte column today (see util.rs), so
         // we can index by bytes directly.
-        let start_byte = match util::position_to_offset(
+        let start_byte = util::position_to_offset(
             text,
             d.line.saturating_sub(1),
             d.character.saturating_sub(1),
-        ) {
-            Some(off) => off as usize,
-            None => 0,
-        };
-        let end_byte = (start_byte + d.length as usize).min(text.len());
-        let start = util::offset_to_position(text, start_byte as u32);
-        let end = util::offset_to_position(text, end_byte as u32);
+            util::PositionUnit::Utf8Bytes,
+        )
+        .unwrap_or(0);
+        let end_byte = start_byte
+            .saturating_add(d.length)
+            .min(u32::try_from(text.len()).unwrap_or(u32::MAX));
+        let start = util::offset_to_position(text, start_byte, unit);
+        let end = util::offset_to_position(text, end_byte, unit);
         Diagnostic {
             range: lsp_types::Range { start, end },
             severity: Some(DiagnosticSeverity::ERROR),
@@ -199,7 +210,8 @@ impl FluxLsp {
             match change.range {
                 // Incremental: apply the edit at the given range.
                 Some(range) => {
-                    if let Some(updated) = crate::util::apply_range_edit(text, range, &change.text)
+                    if let Some(updated) =
+                        crate::util::apply_range_edit(text, range, &change.text, self.position_unit)
                     {
                         *text = updated;
                     } else {
@@ -248,6 +260,7 @@ impl FluxLsp {
         if let Some(client) = self.client.clone() {
             let uri_for_task = uri.clone();
             let path = std::path::PathBuf::from(uri.path());
+            let unit = self.position_unit;
             let text = match self.documents.lock() {
                 Ok(docs) => docs.get(&uri).cloned().unwrap_or_default(),
                 Err(_) => {
@@ -268,7 +281,7 @@ impl FluxLsp {
                 let diags = server.diagnostics_with_types(&path, &text, true);
                 let lsp_diags: Vec<Diagnostic> = diags
                     .iter()
-                    .map(|d| FluxLsp::to_lsp_diagnostic_with_text(&text, d))
+                    .map(|d| FluxLsp::to_diagnostic(&text, d, unit))
                     .collect();
                 let _ = client.notify::<lsp_types::notification::PublishDiagnostics>(
                     PublishDiagnosticsParams {
