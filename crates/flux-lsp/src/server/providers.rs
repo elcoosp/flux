@@ -16,6 +16,7 @@ use async_lsp::{ResponseError, lsp_types};
 use futures::future::BoxFuture;
 
 use crate::FluxLsp;
+use crate::util::PositionUnit;
 use crate::{completion, goto_def, hover, semantic_tokens, util};
 
 /// The document cache lock name reported when it is poisoned.
@@ -44,32 +45,37 @@ pub(super) fn poisoned<T: Send + 'static>() -> BoxFuture<'static, Result<T, Resp
 }
 
 /// Computes the full semantic-token data for `text`.
-pub(super) fn semantic_tokens(text: &str) -> SemanticTokensResult {
+pub(super) fn semantic_tokens(text: &str, unit: PositionUnit) -> SemanticTokensResult {
     SemanticTokensResult::Tokens(SemanticTokens {
         result_id: None,
-        data: semantic_tokens::tokens_for_text(text),
+        data: semantic_tokens::tokens_for_text(text, unit),
     })
 }
 
 /// Resolves the declaration `pos` points at; `None` when the cursor is not on
 /// a resolvable usage or the document does not parse.
-pub(super) fn definition(text: &str, uri: &Url, pos: Position) -> Option<GotoDefinitionResponse> {
-    let cursor = util::position_to_offset(text, pos.line, pos.character)?;
+pub(super) fn definition(
+    text: &str,
+    uri: &Url,
+    pos: Position,
+    unit: PositionUnit,
+) -> Option<GotoDefinitionResponse> {
+    let cursor = util::position_to_offset(text, pos.line, pos.character, unit)?;
     let ast = flux_parser::parse(text, 0, uri.path()).ok()?;
     let span = goto_def::DefIndex::build(&ast).resolve(text, cursor)?;
     Some(GotoDefinitionResponse::Scalar(lsp_types::Location {
         uri: uri.clone(),
-        range: util::span_to_range(text, span),
+        range: util::span_to_range(text, span, unit),
     }))
 }
 
 /// Renders the hover for the symbol at `pos`; `None` when there is nothing to
 /// show or the document does not type-check.
-pub(super) fn hover_at(text: &str, uri: &Url, pos: Position) -> Option<Hover> {
-    let cursor = util::position_to_offset(text, pos.line, pos.character)?;
+pub(super) fn hover_at(text: &str, uri: &Url, pos: Position, unit: PositionUnit) -> Option<Hover> {
+    let cursor = util::position_to_offset(text, pos.line, pos.character, unit)?;
     let ast = flux_parser::parse(text, 0, uri.path()).ok()?;
     let typed = flux_types::type_check(&ast).ok()?;
-    hover::hover_at(&ast, &typed, text, cursor)
+    hover::hover_at(&ast, &typed, text, cursor, unit)
 }
 
 /// Builds the completion list for `pos` in `text`.
