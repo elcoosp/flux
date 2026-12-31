@@ -236,6 +236,13 @@ impl Emitter<'_> {
                 // a second `await` in the same expression (e.g. `await f() + await
                 // g()`) does not clobber the first result before the ADD reads it.
                 let fut = self.compile_value(inner)?;
+                // FLUX-070: a manifest-async capability call already ends with
+                // its own tail `AWAIT` (ADR-0045 §3) — re-awaiting the register
+                // now holding the resolved value would fault, so the `await`
+                // collapses. `fut` is the call's fresh result register, not r0.
+                if super::capability::is_idl_async_capability_call(inner) {
+                    return Ok(fut);
+                }
                 // AWAIT result_reg(u8)=0, future_reg(u8)
                 self.code.push(raw::AWAIT);
                 self.code.push(0u8);
