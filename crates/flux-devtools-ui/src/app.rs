@@ -16,7 +16,7 @@
 use std::sync::Arc;
 
 use anyhow::Context as _;
-use gpui::{AnyView, App, AppContext as _};
+use gpui::{AnyView, App, AppContext as _, TaskExt as _};
 use gpui_component::{Root, TitleBar};
 
 use gpui_platform::application;
@@ -86,17 +86,14 @@ pub fn run_app() -> anyhow::Result<()> {
         gpui_component::init(cx);
 
         let root = cx.new(|cx| DevToolsRoot::new(ui_state.clone(), cx));
-        match cx.open_window(TitleBar::window_options(), move |window, cx| {
+        cx.open_window(TitleBar::window_options(), move |window, cx| {
             cx.new(|cx| Root::new(AnyView::from(root.clone()), window, cx))
-        }) {
-            Ok(_handle) => {
-                // Become a foreground app so the window is actually visible
-                // (a binary launched from the terminal defaults to accessory
-                // role and would otherwise show no window).
-                cx.activate(true);
-            }
-            Err(e) => tracing::error!(%e, "failed to open DevTools window"),
-        }
+        })
+        .detach_and_log_err(cx);
+        // Become a foreground app so the window is actually visible
+        // (a binary launched from the terminal defaults to accessory
+        // role and would otherwise show no window).
+        cx.activate(true);
     });
 
     rt.shutdown_timeout(std::time::Duration::from_secs(1));

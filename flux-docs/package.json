@@ -16,13 +16,13 @@
     "fmt:check": "mdsf verify --config ./node_modules/@elcoosp/docs-toolkit/mdsf.json src/content/docs && ./node_modules/@elcoosp/docs-toolkit/node_modules/.bin/oxfmt -c ./node_modules/@elcoosp/docs-toolkit/.oxfmtrc.json --check '**/*.{ts,tsx,js,jsx,mjs,cjs,json,css}'"
   },
   "dependencies": {
-    "@astrojs/starlight": "^0.43.1",
-    "@elcoosp/docs-toolkit": "^1.7.4",
-    "astro": "^7.4.13"
+    "@astrojs/starlight": "^0.43.4",
+    "@elcoosp/docs-toolkit": "^1.8.0",
+    "astro": "^7.5.5"
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.12",
-    "playwright": "^1.65.1",
+    "playwright": "^1.66.1",
     "typescript": "^6.0.3"
   },
   "engines": {

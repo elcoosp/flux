@@ -25,7 +25,7 @@ jobs:
     # release-gate consumes this job's result; skipping would fake a green gate
     if: true
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -65,7 +65,7 @@ jobs:
           critcmp benches-baseline/criterion target/criterion || true
 
       - name: Upload current baseline artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: criterion-baseline
           path: target/criterion
@@ -78,7 +78,7 @@ jobs:
     # O(n·r·i) blow-up (which would be seconds). Runs on every event so a
     # regression that re-introduces the scan is caught in CI, not on a 10k tree.
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install nightly toolchain
         run: |
@@ -126,7 +126,7 @@ jobs:
     # a JSON MetricRecord. Cheap (~30s for two tree sizes) so it runs on every
     # event; the gate is non-blocking until a regression trips `passed=false`.
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install nightly toolchain
         run: |
@@ -162,7 +162,7 @@ jobs:
 
       - name: Upload metric records
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: flux-save-photon-metrics
           path: |

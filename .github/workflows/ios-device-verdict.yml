@@ -51,7 +51,7 @@ jobs:
       FLUX_IOS_DEVICE_ID: ${{ inputs.device_id || '' }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Verify a physical device is attached (fail-closed)
         run: |
@@ -108,7 +108,7 @@ jobs:
           cat adr48-verdict.json
 
       - name: Upload the ADR-0048 verdict artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: adr48-verdict
           path: adr48-verdict.json

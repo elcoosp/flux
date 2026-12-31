@@ -90,7 +90,7 @@ jobs:
     runs-on: macos-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -98,7 +98,7 @@ jobs:
         run: rustup toolchain install nightly-2026-08-28 --profile minimal --component rustfmt,clippy
 
       - name: Set up JDK 17 (gradle toolchain for the Kotlin decoder leg)
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "17"
@@ -174,12 +174,12 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "17"
@@ -232,7 +232,7 @@ jobs:
           echo "release APK: $(du -h "$APK" | cut -f1), mapping.txt present (R8 ran)"
 
       - name: Upload the release APK + mapping
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: flux-release-apk
           path: |
@@ -246,7 +246,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Verify frozen contract versions are consistent
         run: bash scripts/release-gate/check-contract-freeze.sh

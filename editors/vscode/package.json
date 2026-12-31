@@ -85,15 +85,15 @@
   },
   "dependencies": {
     "vscode-languageclient": "^9.0.1",
-    "ws": "^8.18.0"
+    "ws": "^8.23.4"
   },
   "devDependencies": {
-    "@types/node": "^20.14.0",
-    "@types/vscode": "^1.85.0",
-    "@types/ws": "^8.5.12",
-    "@typescript-eslint/eslint-plugin": "^7.16.0",
-    "@typescript-eslint/parser": "^7.16.0",
-    "eslint": "^8.57.0",
-    "typescript": "^5.5.0"
+    "@types/node": "^20.19.43",
+    "@types/vscode": "^1.150.0",
+    "@types/ws": "^8.18.2",
+    "@typescript-eslint/eslint-plugin": "^7.18.0",
+    "@typescript-eslint/parser": "^7.18.0",
+    "eslint": "^8.57.1",
+    "typescript": "^5.9.3"
   }
 }

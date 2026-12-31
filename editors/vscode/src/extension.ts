@@ -5,7 +5,7 @@ import {
   ServerOptions,
   TransportKind,
 } from "vscode-languageclient/node";
-import { WebSocket, type RawData } from "ws";
+import { WebSocket } from "ws";
 
 /**
  * The Flux language client, or `undefined` until `activate` wires it up.
@@ -78,7 +78,7 @@ function connectHotReloadStatus(port: number): void {
     const ws = new WebSocket(`ws://127.0.0.1:${port}/devtools`);
     telemetrySocket = ws;
     ws.on("open", () => setStatus("connected", "Dev server telemetry connected"));
-    ws.on("message", (_data: RawData) => {
+    ws.on("message", () => {
       // Telemetry frames are MessagePack/JSON binary blobs; we do not decode
       // them here. Any inbound frame means the dev server is actively
       // shipping patches — that is exactly the "hot reload applied" signal we

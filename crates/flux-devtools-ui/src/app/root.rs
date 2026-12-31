@@ -77,53 +77,57 @@ impl DevToolsRoot {
         // handlers below react to the dispatched actions and mutate shared
         // state, then repaint. Time-travel shortcuts step/jump the scrubber;
         // `cmd-f` focuses the component-tree search; `cmd-1..6` toggle panes.
-        let cmd = if cfg!(target_os = "macos") {
-            "cmd-"
-        } else {
-            "ctrl-"
-        };
+        macro_rules! key {
+            ($suffix:literal) => {
+                if cfg!(target_os = "macos") {
+                    concat!("cmd-", $suffix)
+                } else {
+                    concat!("ctrl-", $suffix)
+                }
+            };
+        }
         cx.bind_keys(vec![
-            KeyBinding::new(&format!("{cmd}["), StepBack, None),
-            KeyBinding::new(&format!("{cmd}]"), StepForward, None),
-            KeyBinding::new(&format!("{cmd}\\"), JumpToLive, None),
-            KeyBinding::new(&format!("{cmd}f"), FocusSearch, None),
+            KeyBinding::new(key!("["), StepBack, None),
+            KeyBinding::new(key!("]"), StepForward, None),
+            KeyBinding::new(key!("\\"), JumpToLive, None),
+            KeyBinding::new(key!("f"), FocusSearch, None),
             KeyBinding::new(
-                &format!("{cmd}1"),
+                key!("1"),
                 TogglePane {
                     target: PaneTarget::Tree,
                 },
                 None,
             ),
             KeyBinding::new(
-                &format!("{cmd}2"),
+                key!("2"),
                 TogglePane {
                     target: PaneTarget::Logs,
                 },
                 None,
             ),
             KeyBinding::new(
-                &format!("{cmd}3"),
+                key!("3"),
                 TogglePane {
                     target: PaneTarget::Network,
                 },
                 None,
             ),
             KeyBinding::new(
-                &format!("{cmd}4"),
+                key!("4"),
                 TogglePane {
                     target: PaneTarget::Vm,
                 },
                 None,
             ),
             KeyBinding::new(
-                &format!("{cmd}5"),
+                key!("5"),
                 TogglePane {
                     target: PaneTarget::Signals,
                 },
                 None,
             ),
             KeyBinding::new(
-                &format!("{cmd}6"),
+                key!("6"),
                 TogglePane {
                     target: PaneTarget::Timeline,
                 },

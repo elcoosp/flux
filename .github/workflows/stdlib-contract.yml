@@ -24,6 +24,6 @@ jobs:
   audit:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Run stdlib-prop contract audit
         run: python3 scripts/check-stdlib-props.py

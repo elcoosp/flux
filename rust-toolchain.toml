@@ -6,6 +6,6 @@
 # is the known-good nightly this workspace was last verified against; bump it
 # deliberately (and only after the `devtools-nightly-canary` job confirms the
 # new nightly is compatible) — never let it float.
-channel = "nightly-2026-08-28"
+channel = "nightly-2026-12-30"
 components = ["rustfmt", "clippy"]
 profile = "minimal"
