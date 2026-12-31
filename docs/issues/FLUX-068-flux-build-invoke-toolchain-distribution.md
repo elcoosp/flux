@@ -1,6 +1,17 @@
 ---
 id: FLUX-068
-status: done
+status: done   # verified 2026-12-31 (re-opened + re-closed): three of the four
+               # nouns were real (toolchain spawn + non-zero-exit gate with
+               # stubbed-resolver tests; artifact-publish.yml xcframework/APK
+               # artifacts; PROTOCOL_VERSION=3/MIN=2 fail-closed pin on all
+               # three sites) but the "Embed Flux in an existing app" guide
+               # did not exist anywhere in the tree — the artifact-publish.yml
+               # header even names `docs/embed-flux.md` as owned elsewhere and
+               # the file was absent. The guide landed (every command, path,
+               # and API signature tree-verified; AAR→APK pivot documented).
+               # Drift recorded, not edited: the issue cites "ADR-0050" for
+               # runtime versioning, but ADR-0050 is ForEach; the actual
+               # fail-closed handshake ADR is ADR-0056.
 lane: LANE-G
 phase: "Phase 9"
 blocked_by:
@@ -54,6 +65,35 @@ partially resolved by ADR-0050. A consumer cannot pull a versioned engine.
 ## Out of Scope
 
 - The package registry (PRD-R, shipped), crash reporting (FLUX-035).
+
+## Status (2026-12-31) — closed: the embed guide was the missing noun
+
+The 2026-08-29 DONE note above was accurate for three of the four nouns but
+skipped the fourth. Re-verification by grep at `fc6013c8`:
+
+- **`flux build` native-toolchain invocation** — REAL.
+  `crates/flux-cli/src/build/toolchain.rs` resolves `xcodebuild`/`./gradlew`
+  for the platform and spawns it (`Command::new(...)` + `.status`); a non-zero
+  exit fails `flux build` with the toolchain's exit code; an absent toolchain
+  keeps the emit-only behavior and logs the exact manual command. Three
+  stubbed-resolver tests pin the behaviors (`failing_toolchain_makes_build_fail`,
+  `absent_toolchain_emits_and_returns_ok`, `passing_toolchain_returns_ok`).
+- **Distribution artifacts** — REAL. `artifact-publish.yml` produces
+  `FluxHost.xcframework` (device + simulator slices, swiftmodule injection, a
+  `swiftc` consumer smoke-check before upload) and the Android `:app` debug
+  APK. The AAR noun is structurally impossible as specified — `:host` is a
+  `kotlin-jvm` module with no Android dependency (that property is what keeps
+  the engine testable without an emulator); the pivot is documented in the
+  workflow header and now in `docs/embed-flux.md` §1/§6.
+- **PROTOCOL_VERSION pin** — REAL. `flux_ir_serde::PROTOCOL_VERSION = 3` /
+  `PROTOCOL_VERSION_MIN = 2` with the fail-closed handshake mirrored on both
+  hosts (typed wire error before any tree decoding, red banner per Appendix E
+  §E.6) and pinned by the round-trip tests ADR-0056 names.
+- **Embed guide** — was MISSING. Landed 2026-12-31: `docs/embed-flux.md`,
+  every command/path/API signature verified against the tree, with an
+  artifact → claim pinning table (§7) and an honest not-yet-supported list
+  (§6: no Maven/SPM registry publication, no `:host` AAR, no
+  library-evolution build).
 
 ## Status (2026-08-29)
 

@@ -8,6 +8,40 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### `flux build` distribution story closed: the embed guide lands and the row's nouns re-verify real (FLUX-068) — `[verified]`
+- **The row was stale-done: three nouns were real, the fourth did not exist.**
+  At `fc6013c8`, grep re-verified the toolchain invocation, the CI artifacts,
+  and the version pin — but the "Embed Flux in an existing app" guide was
+  absent from the entire tree, even though `artifact-publish.yml`'s header
+  names `docs/embed-flux.md` as owned by the native lanes.
+  - **Embed guide (`docs/embed-flux.md`):** the consumption path for both
+    distribution artifacts — iOS xcframework embedding (engine module vs. the
+    app-side host shell laid out file-by-file, the verified
+    `MaterializationStringTable`/`AdapterRegistry`/`FluxExecutor`/
+    `FluxWebSocketTransport`/`FluxHostController` wiring from
+    `FluxAppMain.swift`, `FLUX_WS_URL` resolution order, optional
+    native-module registration) and Android `:host` Gradle source-dependency
+    embedding (`FluxSession` + real capability host + `NotesModule`), plus the
+    fail-closed version contract embedders must respect and an
+    artifact → claim pinning table. Every command, path, and API signature in
+    the guide is verified against the tree; the not-yet-supported list (§6) is
+    explicit: no Maven/SPM registry publication, no `:host` AAR (structurally
+    impossible — the engine is pure `kotlin-jvm` by design), no
+    library-evolution build (the manual xcframework assembly + consumer
+    smoke-check stand in until the Swift frontend bug is fixed upstream).
+  - **Re-verification (no code changes needed):** `flux build` really spawns
+    `xcodebuild`/`./gradlew` and fails on non-zero exit
+    (`crates/flux-cli/src/build/toolchain.rs`; three stubbed-resolver tests
+    pin present-fails/absent-falls-back/passing-ok);
+    `artifact-publish.yml` ships the xcframework (device + simulator slices,
+    swiftmodule injection, `swiftc` consumer smoke-check before upload) and
+    the `:app` debug APK; `PROTOCOL_VERSION=3`/`MIN=2` is fail-closed on all
+    three sites (Rust server, Android + iOS `FrameDeserializer`) per the
+    ADR-0056 round-trip tests.
+  - **Drift recorded:** the issue cites "ADR-0050" for runtime versioning;
+    ADR-0050 is `ForEach`. The actual fail-closed handshake ADR is ADR-0056.
+    Left unedited per the plan-docs rule; noted on the row and here.
+
 ### Capability `async fn` declared once and honored by every seam (FLUX-070) — `[verified]`
 - **The row's status was stale-done: none of its four deliverables existed.**
   At `55e00a70`, grep proved the `MethodIdl` carried only `name` + `id` (no
