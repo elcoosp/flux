@@ -1,5 +1,5 @@
 use super::index::*;
-use crate::util::span_to_range;
+use crate::util::{PositionUnit, span_to_range};
 
 use flux_parser::parse;
 
@@ -66,5 +66,5 @@ fn resolve_produces_an_lsp_range() {
     let span = idx
         .resolve(src, cursor_at(src, "Counter()"))
         .expect("found");
-    let _ = span_to_range(src, span); // must not panic
+    let _ = span_to_range(src, span, PositionUnit::Utf16Units); // must not panic
 }
