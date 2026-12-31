@@ -228,4 +228,55 @@ mod parity {
             }
         }
     }
+
+    /// Extracts one capability's declaration section (from its
+    /// `capability {name} {` line to the next top-level `capability` or EOF),
+    /// so per-method checks cannot match a same-named method on a different
+    /// capability (`get` exists on both `Storage` and `Persist`).
+    fn capability_section<'a>(src: &'a str, cap: &str) -> &'a str {
+        let header = format!("capability {cap} ");
+        let start = src
+            .find(&header)
+            .unwrap_or_else(|| panic!("capability {cap} section exists"));
+        let after_header = start + header.len();
+        let end = src[after_header..]
+            .find("\ncapability ")
+            .map_or(src.len(), |idx| after_header + idx);
+        &src[start..end]
+    }
+
+    #[test]
+    fn stdlib_capabilities_mirror_idl_sync_async_binding() {
+        // FLUX-070: the `async fn` markers in stdlib/capabilities.flux mirror
+        // the IDL's `MethodIdl.is_async` — the surface users read and the table
+        // the lowerer consults (ADR-0045 §3) must name the same binding for
+        // every method, or the declarations lie about which calls suspend.
+        let path = repo_root().join("stdlib/capabilities.flux");
+        let src = std::fs::read_to_string(&path)
+            .unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
+        for cap in CAPABILITY_IDL {
+            let section = capability_section(&src, cap.name);
+            for m in cap.methods {
+                let async_form = format!("async fn {}(", m.name);
+                let sync_form = format!("fn {}(", m.name);
+                if m.is_async {
+                    assert!(
+                        section.contains(&async_form),
+                        "stdlib/capabilities.flux declares `{}.{}` as `fn`, but the IDL \
+                         marks it async — add the `async fn` marker (FLUX-070)",
+                        cap.name,
+                        m.name
+                    );
+                } else {
+                    assert!(
+                        section.contains(&sync_form) && !section.contains(&async_form),
+                        "stdlib/capabilities.flux declares `{}.{}` as `async fn`, but the \
+                         IDL marks it sync — remove the marker or fix the IDL (FLUX-070)",
+                        cap.name,
+                        m.name
+                    );
+                }
+            }
+        }
+    }
 }
