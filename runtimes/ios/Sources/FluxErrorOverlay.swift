@@ -1,7 +1,10 @@
 //  FluxErrorOverlay.swift
 //  The Flux on-device overlay family, split out of FluxAppMain.swift (FLUX-088):
-//  the unified error overlay + its monospace snippet view, and the FR-017
-//  reconnecting banner. Pure presentation; the app shell stays in FluxAppMain.swift.
+//  the unified error overlay, and the FR-017 reconnecting banner. Pure
+//  presentation; the app shell stays in FluxAppMain.swift.
+
+import SwiftUI
+import FluxHost
 
 /// The unified on-device error overlay (FLUX-028 / FLUX-075 / ADR-0057).
 ///
@@ -12,93 +15,59 @@
 /// `ServerError` into a single `FluxError` (carrying an ADR-0057 source
 /// excerpt); this view is pure presentation and never guesses at the cause.
 ///
-/// Visual spec (shared with the Android `ErrorOverlay`, §3.11):
-/// - a colored accent bar keyed by severity (fatal = red, fault = amber/red),
+/// What the card says is decided by `FluxError.overlayModel` (FluxHost): the
+/// title, the what/why/how message, the `path:line:col` location, the cited
+/// source line with a `^` caret under the column, and the dispatch stack. This
+/// view only lays those strings out, so the content is pinned by tests without a
+/// window (`runtimes/ios/Tests/ErrorOverlayTests.swift`) and stays identical to
+/// the Android `ErrorOverlay`, which renders the same model.
+///
+/// Visual spec (shared with the Android `ErrorOverlay`, ADR-0057 §2):
+/// - a colored accent bar keyed by severity (fatal = red, fault = amber),
 /// - a one-line title = kind + short label,
 /// - the human message (what/why/how),
-/// - `path:line:col` when an excerpt is present,
+/// - `path:line:col` when a source is known,
 /// - the cited source line in monospace with a `^` caret under the column,
 /// - a formatted dispatch stack when call sites are available.
 ///
-/// Fatal compile/type/parse errors render as a full-width top-anchored tinted
-/// panel (the tree it would have replaced is gone); VM/wire/runtime faults
-/// render as a dismissible material card that keeps the last good tree on
-/// screen (Appendix E §E.6).
+/// Fatal compile/type/parse errors render top-anchored (the tree they would
+/// have replaced is gone); VM/wire/runtime faults render as a bottom-anchored
+/// material card that keeps the last good tree on screen (Appendix E §E.6).
+/// Not gated on `DEBUG` — see `FluxHost/ErrorOverlay.swift` for why.
 struct FluxErrorOverlay: View {
     let error: FluxError
 
-    /// Fatal compile/type/parse/server errors replace the tree; VM/wire/runtime
-    /// faults are recoverable and keep the last good UI.
-    private var isFatal: Bool {
-        switch error.kind {
-        case .parse, .type, .compile, .server: return true
-        default: return false
-        }
-    }
+    /// The content this view renders for `error`.
+    var model: FluxErrorOverlayModel { error.overlayModel }
 
-    /// The accent color keyed by fault kind.
+    /// The accent color keyed by fault kind: recoverable runtime faults are
+    /// amber, everything that blanks or corrupts the tree is red.
     private var accent: Color {
         switch error.kind {
-        case .compile, .parse, .type, .server: return .red
-        case .vm: return .red
-        case .runtime, .capability: return .orange
-        case .wire: return .orange
-        case .invalidFrame, .invalidDispatch: return .red
-        }
-    }
-
-    private var titleLabel: String {
-        switch error.kind {
-        case .compile, .parse, .type, .server: return "Flux compile error"
-        case .vm: return "Flux VM fault"
-        case .runtime: return "Flux runtime error"
-        case .capability: return "Flux capability error"
-        case .wire: return "Flux wire error"
-        case .invalidFrame: return "Flux frame error"
-        case .invalidDispatch: return "Flux dispatch error"
+        case .runtime, .capability, .wire: return .orange
+        case .compile, .parse, .type, .server, .vm, .invalidFrame, .invalidDispatch: return .red
         }
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .top, spacing: 10) {
-                RoundedRectangle(cornerRadius: 4)
-                    .fill(accent)
-                    .frame(width: 4)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(titleLabel)
-                        .font(.headline)
-                        .foregroundStyle(.primary)
-                    Text(error.kind.rawValue)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .textCase(.uppercase)
-                }
-                Spacer(minLength: 0)
-            }
-            Text(error.message)
+            header
+            Text(model.message)
                 .font(.subheadline)
                 .foregroundStyle(.primary)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
-            if let excerpt = error.excerpt {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("\(excerpt.path):\(excerpt.line):\(excerpt.column)")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .textSelection(.enabled)
-                    MonoSnippetView(snippet: excerpt.snippet, column: Int(excerpt.column))
-                }
+            if let location = model.location {
+                Text(location)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
             }
-            if !error.callSites.isEmpty {
-                VStack(alignment: .leading, spacing: 2) {
-                    ForEach(Array(error.callSites.enumerated()), id: \.offset) { _, site in
-                        Text(site)
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            .textSelection(.enabled)
-                    }
-                }
+            if let snippet = model.snippet {
+                snippetBlock(snippet)
+            }
+            if !model.callSites.isEmpty {
+                stackBlock
             }
         }
         .padding(14)
@@ -108,22 +77,36 @@ struct FluxErrorOverlay: View {
                 .stroke(accent.opacity(0.5), lineWidth: 1)
         )
         .padding()
-        .frame(maxWidth: .infinity, alignment: isFatal ? .top : .bottom)
+        .frame(maxWidth: .infinity, alignment: model.isFatal ? .top : .bottom)
     }
-}
 
-/// Renders a source line in monospace with a `^` caret under the cited column.
-private struct MonoSnippetView: View {
-    let snippet: String
-    let column: Int
+    /// The accent bar plus the title and the uppercase kind label.
+    private var header: some View {
+        HStack(alignment: .top, spacing: 10) {
+            RoundedRectangle(cornerRadius: 4)
+                .fill(accent)
+                .frame(width: 4)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(model.title)
+                    .font(.headline)
+                    .foregroundStyle(.primary)
+                Text(model.kindLabel)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .textCase(.uppercase)
+            }
+            Spacer(minLength: 0)
+        }
+    }
 
-    var body: some View {
+    /// The cited source line in monospace with the caret line under it.
+    private func snippetBlock(_ snippet: FluxOverlaySnippet) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(snippet)
+            Text(snippet.line)
                 .font(.system(.caption, design: .monospaced))
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
-            if column > 0 {
+            if let caret = snippet.caret {
                 Text(caret)
                     .font(.system(.caption, design: .monospaced))
                     .foregroundStyle(.red)
@@ -131,11 +114,16 @@ private struct MonoSnippetView: View {
         }
     }
 
-    /// `column - 1` spaces followed by `^`. Clamped so an out-of-range column
-    /// still renders a visible marker at the line start.
-    private var caret: String {
-        let pad = max(0, min(column, snippet.count) - 1)
-        return String(repeating: " ", count: pad) + "^"
+    /// The formatted stack through handler dispatch, newest frame first as given.
+    private var stackBlock: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            ForEach(Array(model.callSites.enumerated()), id: \.offset) { _, site in
+                Text(site)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+            }
+        }
     }
 }
 
