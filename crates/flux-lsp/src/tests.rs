@@ -155,7 +155,13 @@ fn apply_range_edit_inserts_within_line() {
             character: 8,
         },
     };
-    let out = crate::util::apply_range_edit("compo Ok\n", range, " world").expect("edit applies");
+    let out = crate::util::apply_range_edit(
+        "compo Ok\n",
+        range,
+        " world",
+        crate::util::PositionUnit::Utf16Units,
+    )
+    .expect("edit applies");
     assert_eq!(out, "compo Ok world\n");
 }
 
@@ -172,9 +178,13 @@ fn apply_range_edit_replaces_span_across_lines() {
             character: 6,
         },
     };
-    let out =
-        crate::util::apply_range_edit("compo Ok\n  Text(text: \"hi\")\n", range, "Bad\n  Button")
-            .expect("edit applies");
+    let out = crate::util::apply_range_edit(
+        "compo Ok\n  Text(text: \"hi\")\n",
+        range,
+        "Bad\n  Button",
+        crate::util::PositionUnit::Utf16Units,
+    )
+    .expect("edit applies");
     assert_eq!(out, "compo Bad\n  Button(text: \"hi\")\n");
 }
 
