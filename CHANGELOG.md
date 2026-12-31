@@ -8,6 +8,53 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### `flux-lsp` honors the LSP lifecycle; the acceptance test drives the real server (FLUX-024) — `[verified]`
+- **The row's acceptance test drove a hand-written stand-in, not the server.**
+  `crates/flux-lsp/tests/publish_diagnostics.rs` spawned a `TestServer` that
+  re-implemented `initialize`/`didOpen` itself. A later audit found the real
+  `did_open` never published, fixed the server — and left the test on the
+  stand-in. Because no test ever ran the production main loop to completion,
+  three lifecycle defects shipped unnoticed: the real `flux-lsp` binary
+  **never exited on the LSP `exit` notification** (async-lsp's
+  `LanguageServer::exit` default is `ControlFlow::Continue`, and the opt-in
+  `Lifecycle` middleware was never layered), it answered requests received
+  before `initialize` instead of rejecting them with `ServerNotInitialized`,
+  and it could not honour the spec's exit-code rule — every editor teardown
+  left an orphaned `flux-lsp` process behind.
+  - **Lifecycle (`crates/flux-lsp`):** `run_stdio` now drives
+    `server_service` — async-lsp's `Lifecycle` middleware over the router
+    bound to `FluxLsp::with_client` — so pre-`initialize` requests are
+    rejected, a second `initialize` and post-`shutdown` requests are
+    `InvalidRequest`, and `exit` ends the loop. `FluxLsp::shutdown` records
+    the request and `FluxLsp::exit` returns `Break(Ok(()))` only after a
+    `shutdown` and `Break(Err(..))` otherwise, so the process exits 0 on a
+    clean teardown and non-zero on `exit`-without-`shutdown` or on stdin
+    closing without `exit` (LSP 3.17 §Lifecycle). The four position-based
+    providers moved to `server/providers.rs` (FLUX-088 cap) with the
+    document-cache read deduplicated.
+  - **Tests drive the real seams:** the loopback acceptance test drives
+    `server_service` — the exact stack the binary runs — over an in-memory
+    transport (shared harness in `tests/common/mod.rs`), pinning
+    `didOpen` → `publishDiagnostics` range, the advertised INCREMENTAL sync,
+    the pre-`initialize` rejection, and both loop-termination outcomes;
+    `tests/stdio_binary.rs` spawns the real `flux-lsp` binary and speaks
+    framed JSON-RPC over its pipes, pinning the process exit codes. RED
+    before the fix: 3/3 binary tests failed (two hung 30 s waiting for an
+    exit that never came; the pre-`initialize` request was served).
+
+### VS Code TextMate grammar regenerated for the `async` keyword (FLUX-026 artifact drift) — `[verified]`
+- **`vscode-check` was red on `main`.** The FLUX-070 lexer change
+  (`995602bd`, "lex the async keyword") touched
+  `crates/flux-parser/src/lexer.rs`, which triggers the workflow's grammar
+  round-trip step, but the generated
+  `editors/vscode/syntaxes/flux.tmLanguage.json` was never regenerated
+  (`node editors/vscode/scripts/check-grammar.mjs` → "Missing keywords:
+  async", exit 1). Regenerated with the extension's own generator: the
+  keyword regex now carries `async` and drops `import`, which the lexer never
+  classified as a keyword and no `.flux` source uses; the checker reports
+  29/29 keywords covered. FLUX-026 itself stays partial (status-bar states,
+  LAN URL, token-scope fixture) and is the next row after FLUX-024.
+
 ### `flux build` distribution story closed: the embed guide lands and the row's nouns re-verify real (FLUX-068) — `[verified]`
 - **The row was stale-done: three nouns were real, the fourth did not exist.**
   At `fc6013c8`, grep re-verified the toolchain invocation, the CI artifacts,
