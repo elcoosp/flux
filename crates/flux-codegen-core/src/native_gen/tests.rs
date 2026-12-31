@@ -110,16 +110,28 @@ fn swift_opcode_mnemonics_match_rust() {
 fn capability_keys_cover_idl() {
     // Frozen against flux-types/.../capabilities.rs CAPABILITY_IDL.
     let keys = capability_keys();
-    assert!(keys.contains(&(3, 1, "RouterNav.navigate".to_string())));
-    assert!(keys.contains(&(1, 1, "Camera.takePicture".to_string())));
-    assert!(keys.contains(&(14, 1, "Http.fetch".to_string())));
-    assert!(keys.contains(&(15, 4, "Persist.delete".to_string())));
+    assert!(keys.contains(&(3, 1, "RouterNav.navigate".to_string(), false)));
+    assert!(keys.contains(&(1, 1, "Camera.takePicture".to_string(), true)));
+    assert!(keys.contains(&(14, 1, "Http.fetch".to_string(), true)));
+    assert!(keys.contains(&(15, 4, "Persist.delete".to_string(), false)));
     // FLUX-078: the dev-reference async capability (2, 99) must be declared
     // deterministically so both hosts agree with the server.
-    assert!(keys.contains(&(2, 99, "Storage.devReferenceAsync".to_string())));
+    assert!(keys.contains(&(2, 99, "Storage.devReferenceAsync".to_string(), true)));
     // Count == total method count.
     let total: usize = CAPABILITY_IDL.iter().map(|c| c.methods.len()).sum();
     assert_eq!(keys.len(), total);
+    // FLUX-070: the sync/async column mirrors the IDL exactly — every async
+    // method row agrees with `MethodIdl.is_async`, so a native registry keyed
+    // on this list cannot drift from the manifest on sync-vs-async either.
+    for (cap_id, method_id, _name, is_async) in &keys {
+        let (cap, method) = flux_types::CapabilityIdl::names_for(*cap_id, *method_id)
+            .unwrap_or_else(|| panic!("({cap_id}, {method_id}) is in the manifest"));
+        assert_eq!(
+            flux_types::CapabilityIdl::method_is_async(cap, method),
+            Some(*is_async),
+            "{cap}.{method} async flag must round-trip through the key list"
+        );
+    }
 }
 
 #[test]
