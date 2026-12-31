@@ -33,23 +33,19 @@ impl LanguageServer for FluxLsp {
 
     fn initialize(
         &mut self,
-        _: InitializeParams,
+        params: InitializeParams,
     ) -> futures::future::BoxFuture<'static, Result<InitializeResult, async_lsp::ResponseError>>
     {
+        // LSP 3.17 §Position Encoding: UTF-8 byte columns only with a client
+        // that offered them; VS Code's client offers none and rejects any
+        // answer but UTF-16. Recorded before the future is polled so every
+        // later request converts positions in the negotiated unit.
+        self.position_unit = crate::util::PositionUnit::negotiate(&params);
+        let declared = self.position_unit.declared();
         Box::pin(async {
             Ok(InitializeResult {
                 capabilities: ServerCapabilities {
-                    // FLUX-027 / audit §9: declare the position-encoding
-                    // convention explicitly. Without it LSP clients default to
-                    // **UTF-16** code units (per the spec) while every helper
-                    // in this crate (`util::position_to_offset`,
-                    // `semantic_tokens::line_col_at`) counts **UTF-8 bytes** —
-                    // so any non-ASCII character before a position shifts every
-                    // diagnostic, hover, goto-def, completion, and semantic
-                    // token. Declaring `UTF8` makes the three subsystems agree.
-                    position_encoding: Some(
-                        async_lsp::lsp_types::PositionEncodingKind::UTF8,
-                    ),
+                    position_encoding: Some(declared),
                     text_document_sync: Some(TextDocumentSyncCapability::Kind(
                         TextDocumentSyncKind::INCREMENTAL,
                     )),
@@ -145,13 +141,14 @@ impl LanguageServer for FluxLsp {
         if let Some(client) = self.client.clone() {
             let uri_for_publish = uri;
             let text_for_analysis = text;
+            let unit = self.position_unit;
             tokio::spawn(async move {
                 let path = std::path::PathBuf::from(uri_for_publish.path());
                 let server = FluxLsp::new();
                 let diags = server.diagnostics_with_types(&path, &text_for_analysis, true);
                 let lsp_diags: Vec<Diagnostic> = diags
                     .iter()
-                    .map(|d| FluxLsp::to_lsp_diagnostic_with_text(&text_for_analysis, d))
+                    .map(|d| FluxLsp::to_diagnostic(&text_for_analysis, d, unit))
                     .collect();
                 let _ = client.notify::<lsp_types::notification::PublishDiagnostics>(
                     PublishDiagnosticsParams {
@@ -209,7 +206,8 @@ impl LanguageServer for FluxLsp {
         let Some(text) = providers::document_text(self, &params.text_document.uri) else {
             return providers::poisoned();
         };
-        Box::pin(async move { Ok(Some(providers::semantic_tokens(&text))) })
+        let unit = self.position_unit;
+        Box::pin(async move { Ok(Some(providers::semantic_tokens(&text, unit))) })
     }
 
     fn definition(
@@ -223,7 +221,8 @@ impl LanguageServer for FluxLsp {
         let Some(text) = providers::document_text(self, &uri) else {
             return providers::poisoned();
         };
-        Box::pin(async move { Ok(providers::definition(&text, &uri, pos)) })
+        let unit = self.position_unit;
+        Box::pin(async move { Ok(providers::definition(&text, &uri, pos, unit)) })
     }
 
     fn hover(
@@ -234,7 +233,8 @@ impl LanguageServer for FluxLsp {
         let Some(text) = providers::document_text(self, &uri) else {
             return providers::poisoned();
         };
-        Box::pin(async move { Ok(providers::hover_at(&text, &uri, pos)) })
+        let unit = self.position_unit;
+        Box::pin(async move { Ok(providers::hover_at(&text, &uri, pos, unit)) })
     }
 
     fn completion(
