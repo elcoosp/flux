@@ -12,6 +12,15 @@ status: in_progress   # 2026-12-28: everything but the device run has landed —
                       # flip ADR-0048 status + AGENTS.md §0.2 in that change. The legs skip
                       # on simulator by design; a prose decision without the numbers is
                       # forbidden (ADR-0048: "Record the numbers either way").
+                      # 2026-12-31 device-path audit: the never-executed device leg had a
+                      # bash-3.2 defect — `"${SIGN_ARGS[@]}"` on an empty array aborts the
+                      # whole script under `set -u` on the self-hosted macOS runner's
+                      # /bin/bash (3.2), so the collection could never complete without
+                      # FLUX_IOS_DEVELOPMENT_TEAM set. Fixed with the portable
+                      # `"${SIGN_ARGS[@]+"${SIGN_ARGS[@]}"}"` guard (expansion verified:
+                      # empty → 0 args, populated → args). The physical-device run itself
+                      # remains pending hardware — it is a workflow_dispatch on a
+                      # [self-hosted, macOS, ios-device] runner, not sandbox-runnable.
 lane: LANE-J
 phase: "Phase 0"
 blocked_by: []
