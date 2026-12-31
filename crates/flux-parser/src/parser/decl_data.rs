@@ -144,12 +144,24 @@ impl<'s> Parser<'s> {
     }
 
     fn method_sig(&mut self) -> Result<MethodSig, ParseError> {
+        // FLUX-070: an optional `async` marker precedes `fn` inside trait and
+        // capability blocks. The flag rides on [`MethodSig`] so the stdlib
+        // declarations and user modules carry the same sync/async vocabulary
+        // the capability IDL declares (ADR-0045 §3).
+        let async_start = if self.at(TokenKind::Async) {
+            Some(self.eat(TokenKind::Async)?)
+        } else {
+            None
+        };
         let (name, generics, params, ret, start) = self.fn_sig()?;
+        let start = async_start.map_or(start, |tok| tok.start as u32);
+        let is_async = async_start.is_some();
         Ok(MethodSig {
             name,
             generics,
             params,
             ret,
+            is_async,
             span: Span::new(self.file_id, start, self.last_end()),
         })
     }
