@@ -1,17 +1,19 @@
 //! `flux-lsp` — the Flux language server (FLUX-024, PRD-O user stories 1–3).
 //!
 //! This crate is the canonical home for every LSP feature (diagnostics,
-//! go-to-definition, hover, completion — FLUX-025..029). It is built on
-//! [`async_lsp`] over a tokio runtime and **reuses the compiler** (`flux-parser`
-//! / `flux-types` / `flux-ir`): it never re-implements analysis, so the LSP and
-//! the CLI/DevTools never disagree on a diagnostic (PRD-S's rustc-grade shape).
+//! go-to-definition, hover, completion, semantic tokens — FLUX-025..029). It
+//! is built on [`async_lsp`] over a tokio runtime and **reuses the compiler**
+//! (`flux-parser` / `flux-types` / `flux-ir`): it never re-implements
+//! analysis, so the LSP and the CLI/DevTools never disagree on a diagnostic
+//! (PRD-S's rustc-grade shape).
 //!
-//! The crate is intentionally a thin, compiling scaffold: it wires the
-//! `async-lsp` server loop and lifts the `LspDiagnostic` JSON shape that the
-//! existing `flux-cli` `mod lsp` emitter already produces, so the VS Code
-//! extension (FLUX-026) and any non-LSP consumer keep working against the same
-//! contract. Diagnostics-as-you-type (FLUX-024/025) and the remaining providers
-//! are filled in by their own issues.
+//! The transport surface is deliberately small: [`server_service`] builds the
+//! language-server stack (the async-lsp lifecycle middleware over a router
+//! bound to a fresh [`FluxLsp`]), and [`run_stdio`] drives that stack over
+//! the process's stdin/stdout — the transport the VS Code extension
+//! (FLUX-026) spawns. Tests drive [`server_service`] over an in-memory
+//! transport so they exercise exactly the stack the binary runs, never a
+//! hand-written stand-in.
 
 #![forbid(unsafe_code)]
 #![warn(
@@ -23,9 +25,10 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::AtomicU32;
+use std::sync::atomic::{AtomicBool, AtomicU32};
 
 use async_lsp::lsp_types::Url;
+use async_lsp::server::Lifecycle;
 use async_lsp::{
     ClientSocket, MainLoop,
     router::Router,
@@ -79,6 +82,10 @@ pub struct FluxLsp {
     /// re-analyses: a newer `didChange` for the same URI supersedes an older
     /// pending one.
     versions: std::sync::Mutex<std::collections::HashMap<Url, Arc<AtomicU32>>>,
+    /// Whether a `shutdown` request has been received. The LSP lifecycle
+    /// (3.17 §Lifecycle) makes this the sole decider of the process exit
+    /// code: `exit` after `shutdown` is success, `exit` without it is not.
+    shutdown_received: AtomicBool,
 }
 
 impl FluxLsp {
@@ -112,18 +119,68 @@ mod server;
 #[cfg(test)]
 mod tests;
 
+/// Builds the Flux language-server service stack: async-lsp's lifecycle
+/// middleware around a [`Router`] dispatching to a [`FluxLsp`] bound to
+/// `client`.
+///
+/// The lifecycle middleware is what makes the stack spec-compliant: requests
+/// before `initialize` are answered with `ServerNotInitialized`, a second
+/// `initialize` and anything after `shutdown` with `InvalidRequest`, and the
+/// `exit` notification ends the main loop. [`run_stdio`] drives exactly this
+/// stack; tests drive it over an in-memory transport, so the binary and its
+/// tests can never diverge on a hand-copied wiring.
+///
+/// # Examples
+///
+/// Drive the stack the binary runs over an in-memory transport:
+///
+/// ```
+/// use async_lsp::lsp_types::{InitializeParams, TextDocumentSyncCapability, TextDocumentSyncKind};
+/// use async_lsp::{LanguageServer, MainLoop, router::Router};
+/// use futures::{AsyncReadExt, StreamExt};
+/// use tokio_util::compat::TokioAsyncReadCompatExt;
+///
+/// # async fn demo() -> Result<(), Box<dyn std::error::Error>> {
+/// let (server, _socket) = MainLoop::new_server(flux_lsp::server_service);
+/// let (editor, mut requests) = MainLoop::new_client(|_| Router::new(()));
+/// let (server_side, editor_side) = tokio::io::duplex(64 << 10);
+/// let (server_rx, server_tx) = server_side.compat().split();
+/// let (editor_rx, editor_tx) = editor_side.compat().split();
+/// tokio::spawn(async move {
+///     let _ = server.run_buffered(server_rx, server_tx).await;
+/// });
+/// tokio::spawn(async move {
+///     let _ = editor.run_buffered(editor_rx, editor_tx).await;
+/// });
+///
+/// let result = requests.initialize(InitializeParams::default()).await?;
+/// let sync = result.capabilities.text_document_sync;
+/// assert_eq!(
+///     sync,
+///     Some(TextDocumentSyncCapability::Kind(TextDocumentSyncKind::INCREMENTAL))
+/// );
+/// # Ok(())
+/// # }
+/// ```
+#[must_use]
+pub fn server_service(client: ClientSocket) -> Lifecycle<Router<FluxLsp>> {
+    Lifecycle::new(Router::from_language_server(FluxLsp::with_client(client)))
+}
+
 /// Runs the `flux-lsp` server over a tokio stdio transport (stdin/stdout).
 ///
 /// Uses `async-lsp`'s `tokio` stdio helpers so reads/writes never spawn
-/// blocking threads (per the crate's documented caveats).
+/// blocking threads (per the crate's documented caveats). The loop ends when
+/// the client sends `exit` or closes stdin; the exit-code contract is the
+/// LSP's — see [`FluxLsp`]'s `shutdown`/`exit` handling.
 ///
 /// # Errors
 ///
-/// Propagates any error from the `async-lsp` main loop (transport EOF, malformed
-/// JSON-RPC, …).
+/// Propagates any error from the `async-lsp` main loop: `exit` arriving
+/// before any `shutdown` request (LSP 3.17 §Lifecycle), a transport failure,
+/// or stdin reaching end-of-file without an `exit` notification.
 pub async fn run_stdio() -> async_lsp::Result<()> {
-    let (main_loop, _client_socket) =
-        MainLoop::new_server(|client| Router::from_language_server(FluxLsp::with_client(client)));
+    let (main_loop, _client_socket) = MainLoop::new_server(server_service);
     let stdin = PipeStdin::lock_tokio()?;
     let stdout = PipeStdout::lock_tokio()?;
     main_loop.run_buffered(stdin, stdout).await
