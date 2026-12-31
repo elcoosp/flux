@@ -86,6 +86,9 @@ pub struct FluxLsp {
     /// (3.17 §Lifecycle) makes this the sole decider of the process exit
     /// code: `exit` after `shutdown` is success, `exit` without it is not.
     shutdown_received: AtomicBool,
+    /// The position unit negotiated with the client at `initialize` (LSP 3.17
+    /// §Position Encoding); UTF-16 code units until a client offers UTF-8.
+    position_unit: util::PositionUnit,
 }
 
 impl FluxLsp {
