@@ -9,10 +9,16 @@ use flux_lsp::run_stdio;
 
 /// Entry point: install tracing and drive the stdio server loop to completion.
 ///
+/// The process exit code follows the LSP 3.17 §Lifecycle contract: `0` when
+/// the client sent `shutdown` and then `exit`; non-zero when `exit` arrives
+/// without a `shutdown`, when stdin closes without an `exit`, or on any
+/// transport failure — so an editor can always tell a clean teardown from an
+/// aborted one.
+///
 /// # Errors
-/// Propagates any error from the `async-lsp` main loop (transport EOF,
-/// malformed JSON-RPC, …). A non-zero exit signals the client that the server
-/// terminated unexpectedly.
+///
+/// Propagates any error from the `async-lsp` main loop (`exit` before
+/// `shutdown`, transport EOF, malformed JSON-RPC, …).
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     tracing_subscriber::fmt()
         .with_writer(std::io::stderr)
