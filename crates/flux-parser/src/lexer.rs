@@ -90,6 +90,8 @@ pub enum TokenKind {
     Untrack,
     /// `resource`.
     Resource,
+    /// `async` — the `async fn` method marker in `trait`/`capability` blocks.
+    Async,
     /// `await`.
     Await,
     /// `createRef`.
@@ -228,6 +230,7 @@ pub fn keyword_kind(text: &str) -> Option<TokenKind> {
         "batch" => TokenKind::Batch,
         "untrack" => TokenKind::Untrack,
         "resource" => TokenKind::Resource,
+        "async" => TokenKind::Async,
         "await" => TokenKind::Await,
         "createRef" => TokenKind::CreateRef,
         "provide" => TokenKind::Provide,
