@@ -1,12 +1,12 @@
 .vscode/**
 .vscode-test/**
-src/**
-out/**
 node_modules/**
+src/**
+scripts/**
+test/**
 .gitignore
 **/tsconfig.json
 **/.eslintrc.json
-scripts/**
 **/*.map
 **/*.ts
 generate-grammar.mjs
