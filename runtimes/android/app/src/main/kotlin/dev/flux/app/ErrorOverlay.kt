@@ -20,24 +20,31 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.flux.host.ErrorOverlayModel
+import dev.flux.host.toOverlayModel
 
 /**
  * FLUX-028 / FLUX-075 (LANE-O) — native on-device error overlay.
  *
- * Renders the unified [FluxError] (ADR-0057) with a single visual language shared
+ * Renders the unified [FluxError] (ADR-0057) with the visual language shared
  * with iOS: a severity-tinted card showing the kind, the what/why/how message,
- * the cited `path:line:col`, and a monospaced source snippet with a caret when
- * the server shipped an ADR-0057 excerpt.
+ * the cited `path:line:col`, a monospaced source snippet with a caret under the
+ * offending column, and the dispatch stack. What the card says is decided by
+ * [toOverlayModel] in the Android-free `:host` module (and pinned there by
+ * `ErrorOverlayModelTest`), so this Composable only lays it out.
  *
  * Per AGENTS.md Appendix E §E.6 it is a native Composable, never a webview, and
- * never a crash. Guarded by `DEBUG` so there is zero release impact. ADR-0049
- * does not apply (these are new Android-native types).
+ * never a crash. It is deliberately not gated on `BuildConfig.DEBUG`: the
+ * executor reports malformed frames and undecodable handlers in every build
+ * type, and ADR-0057 §4 requires a host that cannot decode a frame to refuse
+ * with a red banner rather than mis-decode. A codegen'd release app carries no
+ * executor at all (AGENTS.md §0.1). ADR-0049 does not apply (these are new
+ * Android-native types).
  */
 
-/** Material tokens for the overlay, shared by both severity tiers. */
+/** Material tokens for the overlay. */
 private object OverlayTokens {
     val surfaceRed = Color(0xFFB00020)
-    val surfaceAmber = Color(0xFF9A6A00)
     val onSurface = Color(0xFFFFFFFF)
     val snippetBg = Color(0x33FFFFFF)
     val caret = Color(0xFFFFD400)
@@ -47,8 +54,8 @@ private object OverlayTokens {
  * Presents a dev-mode [error]. Two tiers (ADR-0057):
  * - [fullScreen] = true → fatal compile/parse error that blanks the tree (Appendix E §E.6
  *   keeps the last good tree, so this is only used when there is no tree to keep).
- * - [fullScreen] = false → dismissible bottom card for VM/wire faults that keep the
- *   last good tree on screen.
+ * - [fullScreen] = false → bottom card for VM/wire faults that keep the last good
+ *   tree on screen.
  *
  * Safe to call repeatedly; it only updates content.
  */
@@ -58,88 +65,99 @@ public fun ErrorOverlay(
     modifier: Modifier = Modifier,
     fullScreen: Boolean = false,
 ) {
-    val surface = if (error.kind == FluxErrorKind.COMPILE || error.kind == FluxErrorKind.PARSE) OverlayTokens.surfaceRed else OverlayTokens.surfaceRed
+    val model = error.toOverlayModel()
     val alignment = if (fullScreen) Alignment.TopStart else Alignment.BottomCenter
     Box(modifier = modifier.fillMaxSize(), contentAlignment = alignment) {
-        Surface(
-            color = surface,
-            shape = if (fullScreen) RoundedCornerShape(0.dp) else RoundedCornerShape(12.dp),
+        OverlayCard(model, fullScreen)
+    }
+}
+
+/** The tinted surface holding the overlay's lines, full-bleed or as a card. */
+@Composable
+private fun OverlayCard(
+    model: ErrorOverlayModel,
+    fullScreen: Boolean,
+) {
+    Surface(
+        color = OverlayTokens.surfaceRed,
+        shape = if (fullScreen) RoundedCornerShape(0.dp) else RoundedCornerShape(12.dp),
+        modifier =
+            if (fullScreen) {
+                Modifier.fillMaxSize()
+            } else {
+                Modifier
+                    .fillMaxWidth(0.96f)
+                    .padding(bottom = 12.dp)
+            },
+    ) {
+        Column(
             modifier =
-                if (fullScreen) {
-                    Modifier.fillMaxSize()
-                } else {
-                    Modifier
-                        .fillMaxWidth(0.96f)
-                        .padding(bottom = 12.dp)
-                },
+                Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Column(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                // Title row: kind badge + one-line summary.
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        error.kind.raw,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = OverlayTokens.onSurface,
-                    )
-                }
-                Text(
-                    error.message,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = OverlayTokens.onSurface,
-                )
-
-                // path:line:col when the server shipped a span/excerpt.
-                val location =
-                    error.excerpt?.let { "${it.path}:${it.line}:${it.col}" }
-                        ?: error.span?.let { "file ${it.fileId}:${it.line}:${it.col}" }
-                        ?: "span: <unknown>"
-                Text(
-                    location,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = OverlayTokens.onSurface,
-                )
-
-                // Source snippet + caret (ADR-0057 excerpt).
-                error.excerpt?.let { ex ->
-                    if (ex.snippet.isNotBlank()) {
-                        Box(
-                            modifier =
-                                Modifier
-                                    .fillMaxWidth()
-                                    .background(OverlayTokens.snippetBg)
-                                    .padding(8.dp),
-                        ) {
-                            Text(
-                                buildString {
-                                    appendLine(ex.snippet)
-                                    if (ex.col > 0u) append(" ".repeat((ex.col - 1u).toInt()))
-                                    append("^")
-                                },
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 12.sp,
-                                color = OverlayTokens.caret,
-                            )
-                        }
-                    }
-                }
-
-                // Dispatch stack.
-                if (error.callSites.isNotEmpty()) {
-                    Text(
-                        error.callSites.joinToString("\n"),
-                        style = MaterialTheme.typography.labelSmall,
-                        fontFamily = FontFamily.Monospace,
-                        color = OverlayTokens.onSurface,
-                    )
-                }
+            OverlayHeader(model)
+            Text(
+                model.message,
+                style = MaterialTheme.typography.titleSmall,
+                color = OverlayTokens.onSurface,
+            )
+            model.location?.let { location ->
+                Text(location, style = MaterialTheme.typography.bodySmall, color = OverlayTokens.onSurface)
             }
+            model.snippet?.let { OverlaySnippet(it) }
+            OverlayStack(model.callSites)
         }
+    }
+}
+
+/** The human title plus the wire kind label. */
+@Composable
+private fun OverlayHeader(model: ErrorOverlayModel) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            model.title,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+            color = OverlayTokens.onSurface,
+        )
+        Text(
+            model.kindLabel,
+            style = MaterialTheme.typography.labelSmall,
+            color = OverlayTokens.onSurface,
+        )
+    }
+}
+
+/** The cited source line in monospace with the caret line under it. */
+@Composable
+private fun OverlaySnippet(snippet: ErrorOverlayModel.Snippet) {
+    Box(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .background(OverlayTokens.snippetBg)
+                .padding(8.dp),
+    ) {
+        Text(
+            listOfNotNull(snippet.line, snippet.caret).joinToString("\n"),
+            fontFamily = FontFamily.Monospace,
+            fontSize = 12.sp,
+            color = OverlayTokens.caret,
+        )
+    }
+}
+
+/** The formatted stack through handler dispatch, when the fault carried one. */
+@Composable
+private fun OverlayStack(callSites: List<String>) {
+    if (callSites.isNotEmpty()) {
+        Text(
+            callSites.joinToString("\n"),
+            style = MaterialTheme.typography.labelSmall,
+            fontFamily = FontFamily.Monospace,
+            color = OverlayTokens.onSurface,
+        )
     }
 }
