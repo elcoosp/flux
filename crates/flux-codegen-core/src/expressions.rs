@@ -31,6 +31,35 @@ fn is_router_navigate(callee: &Expr) -> bool {
     }
 }
 
+/// Renders an `async fn` capability method call (FLUX-070) in the backend's
+/// await form, or `None` when the callee is not an IDL-declared async method.
+///
+/// The sync/async binding comes from the capability IDL itself
+/// ([`flux_types::CapabilityIdl::method_is_async`], ADR-0045 §3 — the same
+/// table the dev-mode lowerer consults before emitting `AWAIT`), so the dev
+/// bytecode and the release call site can never disagree about which
+/// capability methods suspend. Arguments render through the shared expression
+/// renderer; the emitted text carries `await`, which is the key the FLUX-064
+/// handler wrap (`Task { }` / `GlobalScope.launch { }`) lifts on.
+fn async_capability_call<B: Backend>(callee: &Expr, args: &[flux_parser::Arg]) -> Option<String> {
+    let ExprKind::Field { base, field, .. } = &callee.kind else {
+        return None;
+    };
+    let ExprKind::Ident(base_ident) = &base.kind else {
+        return None;
+    };
+    if flux_types::CapabilityIdl::method_is_async(&base_ident.name, &field.name) != Some(true) {
+        return None;
+    }
+    let rendered_args = args
+        .iter()
+        .map(|arg| render_expr::<B>(arg.value()))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let call = format!("{}.{}({rendered_args})", base_ident.name, field.name);
+    Some(B::render_await(&call))
+}
+
 /// Renders `expr` as a native expression fragment.
 #[must_use]
 pub(crate) fn render_expr<B: Backend>(expr: &Expr) -> String {
@@ -152,6 +181,16 @@ fn render_stmt<B: Backend>(stmt: &Expr) -> String {
                     let rendered = render_expr::<B>(target.value());
                     return B::router_navigate_expr(&rendered);
                 }
+            }
+            // FLUX-070 / ADR-0045 §3: an `async fn` capability method's
+            // release-path call site must be able to suspend. The backend's
+            // await form (Swift `await …` / Kotlin `….await()`) reuses the
+            // FLUX-064 handler wrap (`Task { }` / `GlobalScope.launch { }`)
+            // keyed on the emitted `await`, exactly like an awaited
+            // expression. Sync methods and callees outside the capability
+            // IDL keep their existing renderings.
+            if let Some(call) = async_capability_call::<B>(callee, args) {
+                return call;
             }
             B::unsupported_placeholder()
         }
