@@ -63,6 +63,11 @@ pub struct MethodSig {
     pub params: Vec<Param>,
     /// Declared return type, absent when the method returns `Unit`.
     pub ret: Option<Type>,
+    /// Declared `async fn` (FLUX-070): the method's result cell resolves after
+    /// the call returns, so the lowerer emits `AWAIT` after `CALL_CAP`
+    /// (ADR-0045 §3). `false` for a plain `fn` — the cell is already `Ready`
+    /// on return and the sync hot path stays park-free.
+    pub is_async: bool,
     /// Span of the signature.
     pub span: Span,
 }
