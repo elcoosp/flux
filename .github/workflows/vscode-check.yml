@@ -1,10 +1,17 @@
 name: vscode-check
 
 # FLUX-026 — VS Code extension quality gate.
-# The extension is a thin client over `flux-lsp` (FLUX-024). Its TextMate
-# grammar is GENERATED from `flux-parser`'s keyword map, so this workflow
-# asserts the round-trip (every lexer keyword is present in the grammar) and
-# runs the standard TypeScript checks.
+# The extension is a thin client over `flux-lsp` (FLUX-024) and the dev
+# server's DevTools bridge. Its TextMate grammar is GENERATED from
+# `flux-parser`'s keyword map, so this workflow asserts the round-trip (every
+# lexer keyword is present in the grammar), runs the standard TypeScript
+# checks, and then exercises the REAL seams:
+#
+# - `npm test` — the frame decoder and LAN-URL helpers, plus the hot-reload
+#   status machine against a spawned `flux dev` (needs the Rust binaries);
+# - `npm run test:e2e` — the extension inside a real VS Code extension host
+#   (xvfb on Linux): a real save → compile → reload cycle, a type error
+#   reported by the real `flux-lsp`, and the Run-on-device LAN URL.
 
 on:
   push:
@@ -12,11 +19,19 @@ on:
     paths:
       - "editors/vscode/**"
       - "crates/flux-parser/src/lexer.rs"
+      - "crates/flux-lsp/**"
+      - "crates/flux-devserver/src/watch.rs"
+      - "crates/flux-devserver/src/debug_bridge/**"
+      - "examples/counter/**"
   pull_request:
     branches: ["main"]
     paths:
       - "editors/vscode/**"
       - "crates/flux-parser/src/lexer.rs"
+      - "crates/flux-lsp/**"
+      - "crates/flux-devserver/src/watch.rs"
+      - "crates/flux-devserver/src/debug_bridge/**"
+      - "examples/counter/**"
 
 permissions:
   contents: read
@@ -27,8 +42,12 @@ concurrency:
 
 jobs:
   vscode:
-    name: grammar-check, tsc, eslint, package
+    name: grammar-check, tsc, eslint, package, tests, extension-host e2e
     runs-on: ubuntu-latest
+    env:
+      # Keep the test build small: the binaries are test fixtures here.
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_INCREMENTAL: 0
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -39,6 +58,19 @@ jobs:
           node-version: "20"
           cache: pnpm
           cache-dependency-path: editors/vscode/pnpm-lock.yaml
+
+      - name: Install Rust toolchain
+        # `rust-toolchain.toml` pins the exact nightly; the shim resolves it.
+        # TODO(sha-pin): resolve the commit SHA for this third-party action before v1.0
+        uses: dtolnay/rust-toolchain@nightly
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache the VS Code download used by the extension-host test
+        uses: actions/cache@v5
+        with:
+          path: editors/vscode/.vscode-test
+          key: vscode-test-electron-${{ hashFiles('editors/vscode/pnpm-lock.yaml') }}
 
       - name: Install dependencies
         working-directory: editors/vscode
@@ -58,5 +90,19 @@ jobs:
         run: npm run lint
 
       - name: Package extension
+        # `vscode:prepublish` bundles the runtime deps into dist/extension.js;
+        # `--no-dependencies` skips vsce's `npm list`, which cannot read a
+        # pnpm tree (the bundle makes it unnecessary).
         working-directory: editors/vscode
-        run: npx @vscode/vsce package --allow-missing-repository
+        run: npx --yes @vscode/vsce package --allow-missing-repository --no-dependencies
+
+      - name: Build the flux and flux-lsp binaries the tests drive
+        run: cargo build -p flux-cli -p flux-lsp
+
+      - name: Tests (decoder, LAN URL, token scopes, status vs a real flux dev)
+        working-directory: editors/vscode
+        run: npm test
+
+      - name: Extension-host end-to-end test (real VS Code)
+        working-directory: editors/vscode
+        run: xvfb-run -a npm run test:e2e
