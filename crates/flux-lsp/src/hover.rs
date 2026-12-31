@@ -13,16 +13,22 @@ use flux_types::TypedAST;
 
 use async_lsp::lsp_types::{Hover, HoverContents, MarkupContent, MarkupKind};
 
-use crate::util::span_to_range;
+use crate::util::{PositionUnit, span_to_range};
 
 /// Returns a hover for the cursor position in `text`, if the cursor sits on an
 /// expression with a known type.
 #[must_use]
-pub(crate) fn hover_at(ast: &Ast, typed: &TypedAST, text: &str, cursor: u32) -> Option<Hover> {
+pub(crate) fn hover_at(
+    ast: &Ast,
+    typed: &TypedAST,
+    text: &str,
+    cursor: u32,
+    unit: PositionUnit,
+) -> Option<Hover> {
     let expr = innermost_expr(ast, cursor)?;
     let node = flux_syntax::compute_node_id(0, flux_syntax::ExprTag(10), expr, None);
     let ty = typed.type_of(node)?;
-    let range = span_to_range(text, expr);
+    let range = span_to_range(text, expr, unit);
     let markup = MarkupContent {
         kind: MarkupKind::Markdown,
         value: format!("```flux\n{ty}\n```"),
@@ -190,7 +196,7 @@ mod tests {
         let typed = flux_types::type_check(&ast).expect("type-checks");
         // Cursor inside the `0` literal: the type checker infers `Int`.
         let cursor = src.find('0').unwrap() as u32;
-        let hover = hover_at(&ast, &typed, src, cursor);
+        let hover = hover_at(&ast, &typed, src, cursor, PositionUnit::Utf16Units);
         let got = hover.expect("hover present");
         let HoverContents::Markup(m) = &got.contents else {
             panic!("expected markdown hover");
@@ -205,6 +211,6 @@ mod tests {
         let typed = flux_types::type_check(&ast).expect("type-checks");
         // Cursor on the leading whitespace of the `compo` keyword line: no expr.
         let cursor = 0u32;
-        assert!(hover_at(&ast, &typed, src, cursor).is_none());
+        assert!(hover_at(&ast, &typed, src, cursor, PositionUnit::Utf16Units).is_none());
     }
 }
