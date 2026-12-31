@@ -184,3 +184,116 @@ fn an_error_resume_is_distinguishable_from_a_value_resume() {
     assert!(decoded.is_error, "the error flag must survive the wire");
     assert_eq!(decoded.cell, cell);
 }
+
+/// FLUX-070: the same park/resume contract, exercised through the REAL
+/// compiler seam — a `.flux` handler compiled by parse → type-check → lower —
+/// not hand-built bytes. The handler calls `Storage.devReferenceAsync()`,
+/// which the capability IDL (FLUX-070) declares `async fn`, so the lowerer
+/// must emit `CALL_CAP` **followed by** `AWAIT result_reg, result_reg`
+/// (ADR-0045 §3: "async method: `CALL_CAP` → `AWAIT result_reg` (future_reg
+/// == result_reg)").
+mod lowered_source {
+    use flux_ir::lower::lower;
+    use flux_parser::parse;
+    use flux_syntax::opcode::raw;
+    use flux_types::type_check;
+    use flux_vm_ref::{RunResult, SignalStore, resume, run_resumable};
+
+    /// Compiles `.flux` source through the real pipeline (parse → type-check →
+    /// lower, the same three steps `b3_lowering` pins) and returns the IR.
+    fn compile(source: &str, file_id: u32) -> Result<flux_ir::lower::LoweredIr, String> {
+        let ast = parse(source, file_id, "example.flux").map_err(|e| format!("parse: {e}"))?;
+        let typed = type_check(&ast).map_err(|e| format!("type-check: {e:?}"))?;
+        lower(&ast, &typed).map_err(|e| format!("lower: {e:?}"))
+    }
+
+    /// A minimal app whose button handler awaits an async capability.
+    const SOURCE: &str = "compo AsyncLoad\n  Column {\n    Button(text: \"Load\", onPress: {\n      Storage.devReferenceAsync()\n    })\n}\n";
+
+    /// Locates the compiled handler's `CALL_CAP` for the manifest's
+    /// `(Storage, devReferenceAsync)` pair and asserts the ADR-0045 §3 async
+    /// shape follows it.
+    fn lowered_async_call_cap() -> Vec<u8> {
+        let lowered = compile(SOURCE, 1).expect("the async-capability app compiles");
+        let cap_id =
+            flux_types::CapabilityIdl::id_for("Storage").expect("Storage is in the manifest");
+        let method_id = flux_types::CapabilityIdl::method_id_for("Storage", "devReferenceAsync")
+            .expect("devReferenceAsync is in the manifest");
+
+        let mut matches = lowered
+            .closures
+            .values()
+            .filter(|c| {
+                c.bytecode.contains(&raw::CALL_CAP)
+                    && c.bytecode
+                        .iter()
+                        .position(|b| *b == raw::CALL_CAP)
+                        .is_some_and(|pos| {
+                            u32::from_le_bytes(c.bytecode[pos + 2..pos + 6].try_into().unwrap())
+                                == cap_id
+                                && u16::from_le_bytes(
+                                    c.bytecode[pos + 6..pos + 8].try_into().unwrap(),
+                                ) == method_id
+                        })
+            })
+            .map(|c| c.bytecode.clone())
+            .collect::<Vec<_>>();
+        assert_eq!(matches.len(), 1, "exactly one handler calls (2, 99)");
+        let bytecode = matches.pop().expect("exactly one match");
+
+        // CALL_CAP: opcode, result_reg, cap u32, method u16, args_reg → 9 bytes.
+        let pos = bytecode
+            .iter()
+            .position(|b| *b == raw::CALL_CAP)
+            .expect("CALL_CAP present");
+        let result_reg = bytecode[pos + 1];
+        assert_eq!(
+            bytecode.get(pos + 9),
+            Some(&raw::AWAIT),
+            "an `async fn` capability call must lower CALL_CAP + AWAIT: {bytecode:?}"
+        );
+        assert_eq!(
+            (bytecode[pos + 10], bytecode[pos + 11]),
+            (result_reg, result_reg),
+            "AWAIT future_reg == result_reg (ADR-0045 §3): {bytecode:?}"
+        );
+        bytecode
+    }
+
+    #[test]
+    fn a_lowered_async_capability_handler_parks_on_the_pending_cell() {
+        let bytecode = lowered_async_call_cap();
+        let mut signals = flux_vm_ref::InMemorySignals::default();
+        let state = match run_resumable(
+            &bytecode,
+            &mut signals,
+            &flux_syntax::StringTable::new(),
+            flux_syntax::Value::Int(7),
+        )
+        .expect("handler runs")
+        {
+            RunResult::Suspended(state) => state,
+            RunResult::Halt(_) => {
+                panic!("the reference async capability must leave the cell Pending, so AWAIT parks")
+            }
+        };
+        let cell = match &state.registers[usize::from(state.future_reg)] {
+            flux_syntax::Value::Int(id) => u32::try_from(*id).expect("a cell id is a u32"),
+            other => panic!("future register must hold the result-cell id, got {other:?}"),
+        };
+
+        // The host settles the cell; the handler must resume all the way to Halt.
+        signals.resolve_cell(cell, flux_syntax::Value::Int(42));
+        match resume(
+            state,
+            &mut signals,
+            &flux_syntax::StringTable::new(),
+            flux_syntax::Value::Int(42),
+        )
+        .expect("resumes")
+        {
+            RunResult::Halt(_) => {}
+            RunResult::Suspended(_) => panic!("a settled cell must not park again"),
+        }
+    }
+}
