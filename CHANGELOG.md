@@ -8,6 +8,56 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### The VS Code extension's status bar reads the real dev-server frames; the LSP client connects to VS Code (FLUX-026) — `[verified]`
+- **The row shipped as a heuristic that never showed the states it promised.**
+  The status bar set `reloaded` on *any* DevTools frame — including the
+  snapshot-on-connect replay — and never rendered `saved` or `compiling`;
+  "Run on device" never printed a LAN URL (the server only echoes its bind
+  address, `ws://0.0.0.0:7331`); and the row's token-scope fixture test did
+  not exist. Worse, the extension's language client had been silently dead
+  since FLUX-024: `flux-lsp` answered `positionEncoding: "utf-8"`
+  unconditionally, which LSP 3.17 forbids unless the client offered it, and
+  VS Code's UTF-16-only client rejects such a server outright — so no
+  diagnostic ever reached the editor.
+  - **DevTools compile report (`crates/flux-devserver`):** a save that fails
+    to compile no longer re-broadcasts the previous compile's perf records on
+    `:7333`. The bridge's `PerfRecord` batch is therefore a truthful "a
+    compile succeeded and its patch shipped" signal — pinned end-to-end by
+    `crates/flux-devserver/tests/devtools_compile_report.rs`.
+  - **Position-encoding negotiation (`crates/flux-lsp`):** `initialize`
+    negotiates LSP 3.17 §Position Encoding — UTF-8 byte columns only with a
+    client that lists `utf-8` in `general.positionEncodings`, UTF-16 code
+    units (the spec default, and what VS Code uses) otherwise. Every
+    conversion (`util::position_to_offset` / `offset_to_position` /
+    `span_to_range` / `apply_range_edit`, `semantic_tokens::tokens_for_text`)
+    is unit-aware; `tests/stdio_binary.rs` pins both answers against the real
+    binary.
+  - **Extension (`editors/vscode`):** `src/devtoolsFrame.ts` decodes the
+    bridge's `0x13`/`0x14` frames (ADR-0062) instead of treating them as
+    opaque blobs; `src/hotReloadStatus.ts` is the state machine — `connected`
+    → `compiling…` on a `.flux` save → `reloaded ✔` on the server's perf
+    record, `error ✖` when the language server's diagnostics for the saved
+    document hold errors, `no-report` on silence, `saved ✔` with no dev
+    server — with device attribution from host announces and a replay grace
+    window; `src/lanUrl.ts` + `src/runOnDevice.ts` print one
+    `ws://<LAN IPv4>:<ws_port>` per interface, honouring `[dev] ws_port` in
+    `flux.toml`, and `flux.runOnDevice` returns them. The grammar round-trip
+    check (`scripts/check-grammar.mjs`) now rejects drift in both directions
+    by name instead of matching keywords as substrings anywhere in the JSON.
+  - **Tests drive the real seams:** `test/grammar.scopes.test.mjs` tokenizes a
+    fixture `.flux` file with the generated grammar through vscode-textmate
+    and pins one scope per rule (the row's testing decision);
+    `test/hotReloadStatus.test.mjs` runs the state machine against a spawned
+    `flux dev`; `test/e2e/` boots a real VS Code extension host under xvfb —
+    a real `workbench.action.files.save` → `reloaded ✔`, a type error →
+    `error ✖` via the real `flux-lsp`, and `flux.runOnDevice` opening the
+    dev terminal with the project's LAN URL. `vscode-check.yml` builds the
+    binaries and runs both layers.
+    Packaging is fixed too: `engines.vscode` now matches the installed
+    `@types/vscode` (`^1.150.0`), and `vscode:prepublish` bundles the runtime
+    dependencies with esbuild so `vsce package --no-dependencies` works from
+    the pnpm tree (vsce's `npm list` detection cannot read it).
+
 ### `flux-lsp` honors the LSP lifecycle; the acceptance test drives the real server (FLUX-024) — `[verified]`
 - **The row's acceptance test drove a hand-written stand-in, not the server.**
   `crates/flux-lsp/tests/publish_diagnostics.rs` spawned a `TestServer` that
