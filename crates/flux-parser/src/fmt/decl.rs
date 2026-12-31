@@ -162,19 +162,29 @@ fn write_trait(out: &mut String, trait_decl: &TraitDecl, indent: usize) {
     out.push_str(" {\n");
     let child = indent + 1;
     for method in &trait_decl.methods {
-        out.push_str(&indent_str(child));
-        out.push_str("fn ");
-        write_fn_name(out, &method.name);
-        write_opt_generics(out, &method.generics);
-        write_opt_param_list(out, &method.params);
-        if let Some(ret) = &method.ret {
-            out.push_str(" -> ");
-            write_type(out, ret);
-        }
-        out.push('\n');
+        write_method_sig(out, method, child);
     }
     out.push_str(&indent_str(indent));
     out.push('}');
+}
+
+/// Writes one method signature line shared by `trait` and `capability` bodies.
+/// FLUX-070: an `async fn` declaration round-trips through the formatter, so
+/// the `async` marker is re-emitted before `fn`.
+fn write_method_sig(out: &mut String, method: &crate::ast::MethodSig, indent: usize) {
+    out.push_str(&indent_str(indent));
+    if method.is_async {
+        out.push_str("async ");
+    }
+    out.push_str("fn ");
+    write_fn_name(out, &method.name);
+    write_opt_generics(out, &method.generics);
+    write_opt_param_list(out, &method.params);
+    if let Some(ret) = &method.ret {
+        out.push_str(" -> ");
+        write_type(out, ret);
+    }
+    out.push('\n');
 }
 
 fn write_capability(out: &mut String, capability: &crate::ast::CapabilityDecl, indent: usize) {
@@ -184,16 +194,7 @@ fn write_capability(out: &mut String, capability: &crate::ast::CapabilityDecl, i
     out.push_str(" {\n");
     let child = indent + 1;
     for method in &capability.methods {
-        out.push_str(&indent_str(child));
-        out.push_str("fn ");
-        write_fn_name(out, &method.name);
-        write_opt_generics(out, &method.generics);
-        write_opt_param_list(out, &method.params);
-        if let Some(ret) = &method.ret {
-            out.push_str(" -> ");
-            write_type(out, ret);
-        }
-        out.push('\n');
+        write_method_sig(out, method, child);
     }
     out.push_str(&indent_str(indent));
     out.push('}');
