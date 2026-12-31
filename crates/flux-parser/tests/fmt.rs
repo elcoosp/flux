@@ -173,3 +173,23 @@ fn formatter_handles_nested_binary_precedence() {
         "compo A\n  state x: Int = (1 + 2) * 3\n  state y: Int = 1 + 2 * 3\n  state z: Bool = 1 < 2 && 3 > 4\n",
     );
 }
+
+#[test]
+fn capability_async_fn_marker_round_trips() {
+    // FLUX-070: `flux fmt` must preserve the `async fn` marker — the
+    // sync/async binding is load-bearing (the lowerer emits `AWAIT` for
+    // `async fn` methods, ADR-0045 §3), so a formatter that dropped it would
+    // silently rewrite a suspending call into a synchronous one.
+    let source =
+        "capability Camera {\n  async fn takePicture() -> Data\n  fn startPreview() -> Unit\n}\n";
+    let printed = format_str(source, "fmt-test.flux").expect("formats");
+    assert!(
+        printed.contains("async fn takePicture() -> Data"),
+        "the `async fn` marker must survive formatting: {printed}"
+    );
+    assert!(
+        printed.contains("fn startPreview() -> Unit"),
+        "the sync method must not gain a marker: {printed}"
+    );
+    assert_stable(source);
+}
