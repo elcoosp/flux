@@ -155,7 +155,7 @@ if [[ -n "$DEVICE_ID" ]] && command -v xcodebuild >/dev/null 2>&1; then
   {
     xcodebuild test -scheme FluxApp \
       -destination "platform=iOS,id=$DEVICE_ID" \
-      "${SIGN_ARGS[@]}" \
+      "${SIGN_ARGS[@]+"${SIGN_ARGS[@]}"}" \
       -only-testing 'FluxAppTests/RenderPerfHarnessTests' \
       -only-testing 'FluxAppTests/DeclarativeRenderPerfHarnessTests' 2>&1 || true
   } | grep 'RENDER_PERF' >> "$RECORDS_FILE" || true
