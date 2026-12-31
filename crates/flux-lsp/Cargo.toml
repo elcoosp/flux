@@ -45,3 +45,12 @@ serde_json.workspace = true
 # `tokio-util` compat shim adapts tokio::io::duplex to the AsyncRead/AsyncWrite
 # async-lsp expects in the FLUX-024 loopback integration test.
 tokio-util = { version = "^0.7", features = ["compat"] }
+# Criterion micro-bench (FLUX-029 Testing Decisions): the debounced
+# re-analysis of a 500-line fixture must stay within the §3.10 budget.
+criterion.workspace = true
+
+# FLUX-029 re-analysis bench: incremental `did_change` fold + the
+# `parse -> type_check` pass the debounced publish task runs.
+[[bench]]
+name = "reanalysis"
+harness = false
