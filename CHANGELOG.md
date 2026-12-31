@@ -8,6 +8,75 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Capability `async fn` declared once and honored by every seam (FLUX-070) — `[verified]`
+- **The row's status was stale-done: none of its four deliverables existed.**
+  At `55e00a70`, grep proved the `MethodIdl` carried only `name` + `id` (no
+  sync/async marker), the lowerer emitted bare `CALL_CAP` with no `AWAIT`
+  (nothing the compiler produced ever suspended for an async capability,
+  although the FLUX-064 VM/executor halves were merged), the release backends
+  rendered every capability call as an `unsupported_placeholder`, and the
+  generated registry key list carried no sync/async dimension. ADR-0045 §3's
+  "Lowering decides sync-vs-async from the capability IDL" contract had no
+  IDL to consult.
+  - **IDL flag (`crates/flux-types`):** `MethodIdl` gains `is_async`, declared
+    through two const constructors (`async_method`/`sync_method`) so the
+    manifest reads as the binding it declares; `CapabilityIdl::method_is_async`
+    is the single lookup (ADR-0045 §3). The classification is evidence-traced
+    per method: camera/network/sensors/biometric/notification-grant/background
+    scheduling and the storage/persist reads are `async fn`; in-memory
+    mutations (`Storage.setItem`/`removeItem`), navigation, blocking sandboxed
+    file I/O, deep-link open, webview `load`/`sendMessage`, and the
+    native-module escape hatch stay `fn` — matching FLUX-070's doc split and
+    the host registries' `[async]` annotations.
+  - **Grammar (`crates/flux-parser`):** the `async` keyword lexes; `method_sig`
+    accepts `async fn` and records it on `MethodSig::is_async` (shared with
+    trait bodies); `flux fmt` round-trips the marker (a formatter that dropped
+    it would silently rewrite a suspending call into a synchronous one).
+    `stdlib/capabilities.flux` mirrors the IDL marker-for-marker, guarded by a
+    new devserver parity test that scans each capability's section so
+    same-named methods on different capabilities (`get`) cannot hide a drift.
+  - **Lowerer (`crates/flux-ir`):** a manifest-async capability call lowers
+    `CALL_CAP` followed by `AWAIT result_reg, result_reg` (ADR-0045 §3 — the
+    cell id in `result_reg` is the future; a `Pending` cell parks, a `Ready`
+    cell continues on the next re-entry); sync methods emit no `AWAIT`, so the
+    hot path stays park-free; user capabilities (outside the manifest) keep
+    the v1 `CALL_CAP`-only shape. An explicit `await` over an IDL-async call
+    collapses to the call's own tail `AWAIT` — emitting both would re-await
+    the register that now holds the resolved value and fault on resume.
+  - **Release codegen (`crates/flux-codegen-core` + backends):** an
+    IDL-async capability call in a handler emits the backend's await form
+    (Swift `await Cap.method(args)`, Kotlin `Cap.method(args).await()`), which
+    the FLUX-064 handler lift (`Task { }` / `GlobalScope.launch { }`) picks up
+    by its `await` marker — the same key an awaited expression uses, so dev
+    bytecode and release call sites can never disagree about which calls
+    suspend.
+  - **Registry surface (`crates/flux-codegen-core`):** `capability_keys()`
+    carries the async column and its test asserts every row round-trips
+    through `method_is_async`, so a native table keyed on the list cannot
+    drift from the manifest on sync-vs-async either.
+  - **Type checker (`crates/flux-types/prelude`):** capability receivers were
+    a hand-bound subset (`Camera`/`WebView`/`Storage`) that drifted from the
+    manifest as capabilities landed — `Geolocation` and the FLUX-045/047/048
+    set were unbound names at the type check. The prelude now seeds every
+    `CAPABILITY_IDL` entry; the B.3 fixture receivers (`Api`, `Auth`) stay.
+  - **Evidence:** red→green proven at every seam (at the pre-implementation
+    HEAD the lowering unit tests, the end-to-end park test and both backend
+    pipeline tests fail; all green after). New: `crates/flux-ir/src/lower/
+    bytecode/tests/capability_async.rs` (async emits the §3 shape, sync and
+    user capabilities don't), `crates/flux-parity/tests/async_resume_wire.rs`
+    `lowered_source` module (a real `.flux` handler compiled by
+    parse → type-check → lower parks on the reference-async cell and resumes
+    to `Halt`), `crates/flux-codegen-{swift,kotlin}/tests/capability_async.rs`
+    (full-pipeline emission), parser/fmt round-trip tests, the stdlib async
+    guard, and the `capability_keys` round-trip. `isa-vectors/call_cap_basic`
+    stays green (the sync path is byte-identical).
+- **FLUX-065 device-path audit (same session):** the never-executed
+  `--require-ios-device` leg aborted under `set -u` on the macOS self-hosted
+  runner before collecting anything — bash 3.2 treats `"${SIGN_ARGS[@]}"` on
+  an empty array as an unbound variable. Fixed with the portable
+  `"${SIGN_ARGS[@]+"${SIGN_ARGS[@]}"}"` guard; the physical-device run itself
+  remains pending hardware (dispatch-only workflow).
+
 ### DevTools on-device verification closed: the debugger's command half reaches the live host (FLUX-062) — `[verified]`
 - **The row's re-verification found the loop half-real and closed it with
   working code.** The 2026-08-30 leg proved the telemetry direction end to
