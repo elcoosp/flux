@@ -26,3 +26,17 @@ declare module 'virtual:starlight/components/LanguageSelect' {
   const LanguageSelect: import('astro').AstroComponentFactory;
   export default LanguageSelect;
 }
+
+declare module 'virtual:astro-expressive-code/config' {
+  export const astroConfig: any;
+  export const ecConfigFileOptions: any;
+  export const ecIntegrationOptions: any;
+}
+declare module 'virtual:astro-expressive-code/api' {
+  export const createAstroRenderer: any;
+  export const mergeEcConfigOptions: any;
+}
+declare module 'virtual:astro-expressive-code/preprocess-config' {
+  const preprocessEcConfig: any;
+  export default preprocessEcConfig;
+}

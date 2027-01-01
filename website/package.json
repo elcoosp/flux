@@ -9,7 +9,7 @@
     "build": "astro build && pnpm run check:i18n",
     "preview": "astro preview",
     "astro": "astro",
-    "check": "astro check",
+    "check": "tsc --noEmit --runExternalCode",
     "check:i18n": "tsx scripts/check-i18n-drift.ts",
     "test:i18n": "tsx scripts/check-i18n-drift.test.ts",
     "check:coverage": "tsx scripts/check-docs-coverage.ts",
@@ -17,13 +17,13 @@
     "make:fixtures": "tsx scripts/make-fixtures.ts"
   },
   "dependencies": {
-    "@astrojs/mdx": "^7.0.8",
-    "@astrojs/react": "^6.0.6",
+    "@astrojs/mdx": "^8.2.1",
+    "@astrojs/react": "^7.1.13",
     "@astrojs/sitemap": "^3.7.8",
-    "@astrojs/starlight": "^0.41.11",
+    "@astrojs/starlight": "^0.43.4",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
-    "astro": "^7.5.5",
+    "astro": "^7.5.8",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "sharp": "^0.35.6"
@@ -31,6 +31,7 @@
   "devDependencies": {
     "@astrojs/check": "^0.9.12",
     "tsx": "^4.23.18",
-    "typescript": "^6.0.3"
+    "typescript": "^7.1.2",
+    "@astrojs/ts-content-mapper": "^0.2.1"
   }
 }

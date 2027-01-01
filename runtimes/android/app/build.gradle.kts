@@ -12,10 +12,11 @@ plugins {
 
 android {
     namespace = "dev.flux.app"
-    // API 37 is required by androidx 2026.08 and OkHttp 5.5, and is the maximum
-    // AGP 9.3 supports. targetSdk stays one behind at 36 until the runtime
-    // behaviour changes in 37 are reviewed (they are opt-in via targetSdk).
+    // API 37.2 is required by the latest androidx Compose artifacts. targetSdk
+    // stays one behind at 36 until the runtime behaviour changes in 37 are
+    // reviewed (they are opt-in via targetSdk).
     compileSdk = 37
+    compileSdkMinor = 2
 
     defaultConfig {
         applicationId = "dev.flux.app"

@@ -201,7 +201,7 @@ export function decodeDevtoolsFrame(bytes: Uint8Array): DevtoolsFrame | undefine
       default:
         return undefined;
     }
-  } catch (RangeError) {
+  } catch {
     // A truncated field ran past the end of the buffer: malformed, not a frame.
     return undefined;
   }

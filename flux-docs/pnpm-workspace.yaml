@@ -6,6 +6,8 @@ peerDependencyRules:
     '@ascorbic/loader-utils>astro': '*'
 minimumReleaseAgeExclude:
   - '@elcoosp/*'
-  - '@astrojs/runtime@0.1.2'
-  - astro@7.4.13
+  - '@astrojs/runtime@0.1.2 || 0.1.9'
+  - astro@7.4.13 || 7.5.8
+  - '@astrojs/internal-helpers@0.14.2'
+  - '@astrojs/vite-plugin-astro@0.1.10'
 overrides:

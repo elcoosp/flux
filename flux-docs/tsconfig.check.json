@@ -4,6 +4,21 @@
     "noEmit": true,
     "skipLibCheck": true
   },
-  "include": [".astro/types.d.ts", "src", "astro.config.ts"],
-  "exclude": ["dist", "node_modules"]
+  "include": [
+    ".astro/types.d.ts",
+    "src",
+    "astro.config.ts"
+  ],
+  "exclude": [
+    "dist",
+    "node_modules"
+  ],
+  "contentMappers": [
+    {
+      "package": "@astrojs/ts-content-mapper",
+      "extensions": [
+        ".astro"
+      ]
+    }
+  ]
 }
